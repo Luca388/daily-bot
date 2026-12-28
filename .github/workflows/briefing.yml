@@ -1,0 +1,49 @@
+name: 매일 브리핑
+
+on:
+  schedule:
+    # 시각은 UTC. 3시간마다 GeekNews를 모으고, 오전 10:13(KST)에 브리핑을 보낸다.
+    # 10:13 실행이 늦거나 빠지면 12:17 실행이 대신 보낸다.
+    - cron: "17 */3 * * *"
+    - cron: "13 1 * * *"
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "brief: 지금 바로 보내기 / collect: 모으기만 / preview: 보내지 않고 로그에 출력"
+        type: choice
+        options: [brief, collect, preview]
+        default: brief
+
+permissions:
+  contents: read
+
+concurrency:
+  group: briefing
+
+jobs:
+  briefing:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/cache/restore@v6
+        with:
+          path: state
+          key: state-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: state-
+      - run: python3 -m unittest discover -s tests
+      - name: 브리핑
+        env:
+          MODE: ${{ inputs.mode || 'auto' }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_MODEL: ${{ vars.GEMINI_MODEL }}
+          DISCORD_USER_ID: "000000000000000000" # 푸시 알림용 멘션 대상
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+        run: python3 briefing.py "$MODE"
+      - uses: actions/cache/save@v6
+        if: always()
+        with:
+          path: state
+          key: state-${{ github.run_id }}-${{ github.run_attempt }}
