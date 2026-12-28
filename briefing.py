@@ -19,10 +19,12 @@ from email.utils import parsedate_to_datetime
 
 KST = timezone(timedelta(hours=9))
 UA = "daily-briefing/1.0 (personal news digest)"
-STATE_PATH = os.environ.get("STATE_PATH", "state/state.json")
+BASE = os.path.dirname(os.path.abspath(__file__))
+STATE_PATH = os.path.join(BASE, "state", "state.json")
+LOG_PATH = os.path.join(BASE, "briefing.log")
 KEEP_DAYS = 14
 MAX_GEMINI_CALLS_PER_DAY = 10
-SEND_HOURS = range(10, 14)  # 자동 실행이 브리핑을 보내도 되는 시간대(KST)
+SEND_FROM = 9  # 이 시각(KST)부터 자정 전까지, 그날 처음 돈 자동 실행이 브리핑을 보낸다
 # 앞에서부터 시도한다. Neon은 유료 전용이라 결제가 연결된 키에서만 되고, 나머지는 무료 등급에서도 된다
 MODELS = ["gemini-4-neon", "gemini-helium", "gemini-flash-lite-latest"]
 BUSY_WAIT = 40  # 구글 서버가 혼잡할 때(503) 같은 모델을 다시 부르기 전 대기 시간(초)
@@ -73,6 +75,29 @@ def day(dt):
     return f"{dt.month}/{dt.day}({DAYS[dt.weekday()]})"
 
 
+def load_env(path=os.path.join(BASE, ".env")):
+    """.env의 값을 환경 변수로 넣는다. 이미 있는 환경 변수가 우선한다."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            lines = f.read().splitlines()
+    except FileNotFoundError:
+        return
+    for line in lines:
+        key, eq, value = line.partition("=")
+        if eq and not key.lstrip().startswith("#"):
+            os.environ.setdefault(key.strip(), value.strip().strip("'\""))
+
+
+def trim_log(limit=500_000):
+    """서버에 쌓이는 로그가 커지면 뒤쪽만 남긴다."""
+    if os.path.exists(LOG_PATH) and os.path.getsize(LOG_PATH) > limit:
+        with open(LOG_PATH, "rb") as f:
+            f.seek(-(limit // 2), os.SEEK_END)
+            tail = f.read()
+        with open(LOG_PATH, "wb") as f:
+            f.write(tail)
+
+
 def load_state():
     try:
         with open(STATE_PATH, encoding="utf-8") as f:
@@ -94,9 +119,15 @@ def save_state(state):
         state[key] = {k: v for k, v in state[key].items() if v > old}
     state["incidents"] = [i for i in state["incidents"] if i["sent"] > old]
     state["calls"] = {k: v for k, v in state["calls"].items() if k >= old[:10]}
-    os.makedirs(os.path.dirname(STATE_PATH) or ".", exist_ok=True)
-    with open(STATE_PATH, "w", encoding="utf-8") as f:
+    os.makedirs(os.path.dirname(STATE_PATH), exist_ok=True)
+    with open(STATE_PATH + ".tmp", "w", encoding="utf-8") as f:
         json.dump(state, f, ensure_ascii=False)
+    os.replace(STATE_PATH + ".tmp", STATE_PATH)  # 저장 중에 꺼져도 기록이 깨지지 않게
+
+
+def is_due(state, at):
+    """예약이 몇 시간 늦게 돌아도 그날 한 번은 보낸다."""
+    return at.hour >= SEND_FROM and (state.get("last_brief") or "")[:10] != at.strftime("%Y-%m-%d")
 
 
 # ---------- 수집 ----------
@@ -646,7 +677,7 @@ def build(state, use_ai=True):
 def send(messages, webhook):
     """웹후크 URL은 비밀이므로 오류에도 출력하지 않는다."""
     if not re.fullmatch(r"https://(?:\w+\.)?discord(?:app)?\.com/api/webhooks/\d+/[\w-]+", webhook):
-        sys.exit("DISCORD_WEBHOOK_URL이 비어 있거나 형식이 다릅니다. 저장소 Secrets를 확인하세요.")
+        sys.exit("DISCORD_WEBHOOK_URL이 비어 있거나 형식이 다릅니다. .env를 확인하세요.")
     for n, message in enumerate(messages, 1):
         for attempt in range(3):
             try:
@@ -662,14 +693,17 @@ def send(messages, webhook):
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("mode", choices=["auto", "brief", "collect", "preview", "models"], nargs="?", default="auto",
-                    help="auto: 아침이고 오늘 안 보냈으면 전송, 아니면 수집만 / brief: 바로 전송 / collect: 수집만 / preview: 보내지 않고 출력 / models: 쓸 수 있는 모델 목록")
+                    help="auto: 오전 9시가 지났고 오늘 안 보냈으면 전송, 아니면 수집만 / brief: 바로 전송 / collect: 수집만 / preview: 보내지 않고 출력 / models: 쓸 수 있는 모델 목록")
     ap.add_argument("--no-ai", action="store_true", help="Gemini를 부르지 않음")
     args = ap.parse_args()
+    load_env()
+    trim_log()
+    print(f"\n===== {now():%Y-%m-%d %H:%M} KST {args.mode}", flush=True)
     if args.mode == "models":
         print("\n".join(list_models(os.environ.get("GEMINI_API_KEY", "").strip())))
         return
-    state, today = load_state(), now().strftime("%Y-%m-%d")
-    due = now().hour in SEND_HOURS and state.get("last_brief", "")[:10] != today
+    state = load_state()
+    due = is_due(state, now())
     try:
         if args.mode == "collect" or (args.mode == "auto" and not due):
             collect(state, [])

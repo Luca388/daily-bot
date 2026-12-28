@@ -2,6 +2,7 @@ import io
 import json
 import os
 import sys
+import tempfile
 import time
 import unittest
 import urllib.error
@@ -87,6 +88,29 @@ class Limits(unittest.TestCase):
         with mock.patch.object(b, "http", side_effect=[failure(503), OK]) as call, mock.patch.object(b.time, "sleep"):
             self.assertEqual(self.ask(empty_state(), set()), {})
         self.assertEqual(call.call_args_list[0].args[0], call.call_args_list[1].args[0])
+
+    def test_env_file_does_not_override_environment(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch.dict(os.environ, {"BRIEF_A": "keep"}):
+            path = os.path.join(d, ".env")
+            with open(path, "w", encoding="utf-8") as f:
+                f.write("# 메모=1\nBRIEF_A=x\nBRIEF_B='a=b'\n")
+            b.load_env(path)
+            self.assertEqual((os.environ["BRIEF_A"], os.environ["BRIEF_B"]), ("keep", "a=b"))
+
+    def test_log_keeps_only_the_end(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(b, "LOG_PATH", os.path.join(d, "log")):
+            with open(b.LOG_PATH, "w") as f:
+                f.write("a" * 90 + "z" * 20)
+            b.trim_log(limit=100)
+            with open(b.LOG_PATH) as f:
+                self.assertEqual(f.read(), "a" * 30 + "z" * 20)
+
+    def test_late_run_still_sends_once_a_day(self):
+        at = lambda h: b.datetime(2026, 12, 29, h, 5, tzinfo=b.KST)
+        self.assertFalse(b.is_due({}, at(8)))
+        self.assertTrue(b.is_due({"last_brief": None}, at(9)))
+        self.assertTrue(b.is_due({"last_brief": "2026-12-28T20:24:00+09:00"}, at(20)))
+        self.assertFalse(b.is_due({"last_brief": "2026-12-29T09:00:00+09:00"}, at(12)))
 
     def test_daily_call_cap(self):
         state = empty_state()
