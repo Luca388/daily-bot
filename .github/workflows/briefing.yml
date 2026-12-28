@@ -9,9 +9,9 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "brief: 지금 바로 보내기 / collect: 모으기만 / preview: 보내지 않고 로그에 출력"
+        description: "brief: 지금 바로 보내기 / collect: 모으기만 / preview: 보내지 않고 로그에 출력 / models: 모델 목록"
         type: choice
-        options: [brief, collect, preview]
+        options: [brief, collect, preview, models]
         default: brief
 
 permissions:
@@ -23,7 +23,7 @@ concurrency:
 jobs:
   briefing:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
         with:

@@ -12,7 +12,7 @@ import briefing as b
 
 
 def empty_state():
-    return {"geeknews": {}, "sent": {}, "incidents": [], "calls": {}, "news": {}}
+    return {"geeknews": {}, "security": {}, "notices": {}, "sent": {}, "incidents": [], "calls": {}, "news": {}}
 
 
 class Cards(unittest.TestCase):
@@ -25,6 +25,9 @@ class Cards(unittest.TestCase):
             "fetch_news": [{"key": "k", "title": "A사 유출", "text": "", "url": "https://example.com/n", "note": "보도"}],
             "fetch_codeforces": [{"key": "cf1", "title": "Round 1", "url": "https://codeforces.com/contests/1", "ts": soon}],
             "fetch_atcoder": [], "fetch_ctf": [],
+            "fetch_security": {"https://example.com/s": {"title": "B사 해킹", "text": "본문", "note": "매체",
+                                                      "published": b.now().isoformat()}},
+            "add_bodies": [], "add_details": [], "fetch_wevity": [],
             "fetch_linkareer": [{"key": "la1", "title": "해커톤", "org": "", "url": "https://linkareer.com/activity/1", "ts": soon}]}
         for name, value in self.sources.items():
             patch = mock.patch.object(b, name, return_value=value)
@@ -32,55 +35,72 @@ class Cards(unittest.TestCase):
             self.addCleanup(patch.stop)
 
     def test_ai_result_uses_collected_links_only(self):
-        answer = {"must": [{"id": "n0", "text": "확인 [여기](https://evil.example)"}],
-                  "read": [{"id": "999", "text": "실리지 않은 소식"}], "vulns": [], "contests": ["c0", "c9"],
-                  "incidents": [{"id": "n0", "title": "A사 유출", "body": "@everyone 설명 https://evil.example/x"}],
-                  "geeknews": [{"id": "1", "title": "좋은 글", "body": "설명"}, {"id": "999", "title": "가짜", "body": ""}]}
-        state = empty_state()
-        with mock.patch.object(b, "ask_gemini", return_value=answer), \
+        geek = {"geeknews": [{"id": "1", "title": "좋은 글", "body": "설명"}, {"id": "999", "title": "가짜", "body": ""}],
+                "read": [{"id": "999", "text": "실리지 않은 소식"}]}
+        security = {"must": [{"id": "s0", "text": "확인 [여기](https://evil.example)"}], "vulns": [],
+                    "incidents": [{"id": "s0", "title": "B사 유출", "body": "@everyone 설명 https://evil.example/x"}]}
+        contests = {"contests": [{"id": "c0", "title": "해커톤", "body": "누구나", "deadline": ""}, {"id": "c9"}]}
+        with mock.patch.object(b, "ask_gemini", side_effect=[security, geek, contests]), \
                 mock.patch.dict(os.environ, {"DISCORD_USER_ID": "42"}):
-            messages, done = b.build(state)
+            messages, done = b.build(empty_state())
         text = json.dumps(messages, ensure_ascii=False)
         self.assertNotIn("evil.example", text)
         self.assertNotIn("@everyone", text)
         self.assertNotIn("가짜", text)
         self.assertNotIn("실리지 않은 소식", text)
-        self.assertIn("[확인 여기](https://example.com/n)", text)
+        self.assertIn("[확인 여기](https://example.com/s)", text)
         self.assertIn("[좋은 글](https://news.hada.io/topic?id=1)", text)
         self.assertEqual(messages[0]["allowed_mentions"], {"users": ["42"]})
-        self.assertEqual(set(done["keys"]), {"cf1", "la1", "k", "gn1"})
+        self.assertEqual(set(done["keys"]), {"cf1", "la1", "https://example.com/s", "gn1"})
 
     def test_quota_failure_still_sends_titles_and_events(self):
         with mock.patch.object(b, "ask_gemini", side_effect=b.GeminiError("무료 한도 초과")):
             messages, _ = b.build(empty_state())
         text = json.dumps(messages, ensure_ascii=False)
         self.assertIn("무료 한도 초과", text)
-        self.assertIn("새 기사 1개가 있지만", text)
+        self.assertIn("B사 해킹", text)
         self.assertIn("Round 1", text)
         self.assertIn("topic?id=1", text)
 
 
+def failure(code):
+    return urllib.error.HTTPError("https://x", code, "", {}, io.BytesIO())
+
+
+OK = json.dumps({"candidates": [{"content": {"parts": [{"text": "{}"}]}}]}).encode()
+
+
 class Limits(unittest.TestCase):
-    def test_gemini_falls_back_then_reports_quota(self):
-        error = urllib.error.HTTPError("https://x", 429, "", {}, io.BytesIO())
-        state = empty_state()
-        with mock.patch.object(b, "http", side_effect=error) as call, self.assertRaisesRegex(b.GeminiError, "무료 한도"):
-            b.ask_gemini("{}", state, "key")
+    def ask(self, state, skip):
+        return b.ask_gemini("", {}, {}, state, "key", skip)
+
+    def test_quota_is_reported_and_models_are_skipped_next_time(self):
+        state, skip = empty_state(), set()
+        with mock.patch.object(b, "http", side_effect=lambda *a: (_ for _ in ()).throw(failure(429))) as call:
+            with self.assertRaisesRegex(b.GeminiError, "무료 한도"):
+                self.ask(state, skip)
+            with self.assertRaises(b.GeminiError):
+                self.ask(state, skip)
         self.assertEqual(call.call_count, len(b.MODELS))
 
     def test_busy_model_is_retried_once(self):
-        busy = urllib.error.HTTPError("https://x", 503, "", {}, io.BytesIO())
-        ok = json.dumps({"candidates": [{"content": {"parts": [{"text": "{}"}]}}]}).encode()
-        with mock.patch.object(b, "http", side_effect=[busy, ok]) as call, mock.patch.object(b.time, "sleep"):
-            self.assertEqual(b.ask_gemini("{}", empty_state(), "key"), {})
+        with mock.patch.object(b, "http", side_effect=[failure(503), OK]) as call, mock.patch.object(b.time, "sleep"):
+            self.assertEqual(self.ask(empty_state(), set()), {})
         self.assertEqual(call.call_args_list[0].args[0], call.call_args_list[1].args[0])
 
     def test_daily_call_cap(self):
         state = empty_state()
         state["calls"][b.now().strftime("%Y-%m-%d")] = b.MAX_GEMINI_CALLS_PER_DAY
         with mock.patch.object(b, "http") as call, self.assertRaises(b.GeminiError):
-            b.ask_gemini("{}", state, "key")
+            self.ask(state, set())
         call.assert_not_called()
+
+    def test_deadline_time_must_be_written_in_the_notice(self):
+        day_end = 1799074799  # 2027-01-04 23:59:59 KST
+        item = {"ts": day_end, "text": "참가 마감일 2027.01.04(월) 10:00"}
+        self.assertEqual(b.deadline(item, {"deadline": "2027-01-04 10:00"}), (1799024400, True))
+        self.assertEqual(b.deadline(item, {"deadline": "2027-01-04 18:00"}), (day_end, False))
+        self.assertEqual(b.deadline(item, {"deadline": ""}), (day_end, False))
 
     def test_pack_respects_discord_limit(self):
         embeds = [{"title": "t", "description": "가" * 3000} for _ in range(3)]
@@ -88,6 +108,15 @@ class Limits(unittest.TestCase):
 
 
 class Parsers(unittest.TestCase):
+    def test_wevity_keeps_open_contests_only(self):
+        row = '<div class="tit"><a href="?ix=%s">%s <span>SPECIAL</span></a></div><div class="day">\n %s <span>x</span></div>'
+        items = b.parse_wevity(row % ("1", "해커톤", "D-3") + row % ("2", "끝난 대회", "D+3"))
+        self.assertEqual([(i["key"], i["title"]) for i in items], [("we1", "해커톤")])
+
+    def test_article(self):
+        page = '<article itemprop="articleBody"><p>첫 줄</p><script>x</script>둘째</article>메뉴'
+        self.assertEqual(b.parse_article(page), "첫 줄 둘째")
+
     def test_kisa(self):
         page = '<a href="?nttId=7"> 공지 &amp; 안내 </a></td><td class="date">2026-12-24</td>'
         self.assertEqual(b.parse_kisa(page), [{"id": "7", "title": "공지 & 안내", "date": "2026-12-24"}])
