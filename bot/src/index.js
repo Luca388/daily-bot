@@ -1,4 +1,5 @@
 import { say, verified } from "./discord.js";
+import { allowed, minutesLeft, PER_HOUR } from "./limit.js";
 import { onButton, onCommand, onModal, ticks } from "./features/index.js";
 
 export default {
@@ -16,6 +17,9 @@ export default {
     const [id, arg] = (it.data.custom_id ?? "").split(/:(.*)/s);
     const handler = { 2: onCommand[it.data.name], 3: onButton[id], 5: onModal[id] }[it.type];
     if (!handler) return say("모르는 요청이에요.");
+    // 입력창(5)은 쓰던 글이 날아가지 않게 막지 않는다. 여는 명령어나 버튼에서 이미 셌다.
+    if (it.type !== 5 && !(await allowed(env, it.member.user.id)))
+      return say(`너무 많이 눌렀어요. 1시간에 ${PER_HOUR}번까지 쓸 수 있어요. ${minutesLeft()}분 뒤에 다시 해 주세요.`);
     try {
       return await handler(it, env, ctx, arg);
     } catch (e) {

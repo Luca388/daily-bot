@@ -1,0 +1,59 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
+import worker from "../src/index.js";
+import { allowed, minutesLeft, PER_HOUR } from "../src/limit.js";
+
+const schema = readFileSync(new URL("../schema.sql", import.meta.url), "utf8");
+const HOUR = 3_600_000;
+
+/** D1처럼 쓰는 메모리 DB. */
+function database() {
+  const db = new DatabaseSync(":memory:");
+  db.exec(schema);
+  const prepare = (sql, args = {}) => ({
+    bind: (...v) => prepare(sql, Object.fromEntries(v.map((x, i) => [`?${i + 1}`, x]))),
+    run: async () => ({ meta: { changes: Number(db.prepare(sql).run(args).changes) } }),
+    all: async () => ({ results: db.prepare(sql).all(args) }),
+    first: async () => db.prepare(sql).get(args) ?? null,
+  });
+  return { db, prepare, batch: (list) => Promise.all(list.map((q) => q.all())) };
+}
+
+test("한 시간에 정한 횟수까지만 받고, 사람마다 따로 세고, 다음 시간에 풀린다", async () => {
+  const env = { DB: database() };
+  for (let i = 0; i < PER_HOUR; i++) assert.ok(await allowed(env, "a", HOUR * 5 + i));
+  assert.equal(await allowed(env, "a", HOUR * 6 - 1), false);
+  assert.ok(await allowed(env, "b", HOUR * 5));
+  assert.ok(await allowed(env, "a", HOUR * 6));
+  assert.equal(env.DB.db.prepare("SELECT count FROM usage WHERE user_id = 'a'").get().count, 1);
+});
+test("세지 못하면 막지 않는다", async (t) => {
+  t.mock.method(console, "error", () => {});
+  assert.ok(await allowed({ DB: { prepare: () => { throw new Error("no such table"); } } }, "a"));
+});
+test("남은 시간을 분으로 알려준다", () => {
+  assert.equal(minutesLeft(HOUR * 5), 60);
+  assert.equal(minutesLeft(HOUR * 6 - 1), 1);
+});
+test("서명된 요청이 한도를 넘으면 안내하고, 쓰던 글을 보내는 입력창은 막지 않는다", async () => {
+  const { publicKey, privateKey } = await crypto.subtle.generateKey("Ed25519", true, ["sign", "verify"]);
+  const hex = (b) => Buffer.from(b).toString("hex");
+  const env = { DB: database(), GUILD_ID: "G", DISCORD_PUBLIC_KEY: hex(await crypto.subtle.exportKey("raw", publicKey)) };
+  const send = async (it) => {
+    const body = JSON.stringify({ guild_id: "G", member: { user: { id: "a" } }, ...it });
+    const sig = await crypto.subtle.sign("Ed25519", privateKey, new TextEncoder().encode(`1${body}`));
+    const headers = { "x-signature-ed25519": hex(sig), "x-signature-timestamp": "1" };
+    return (await (await worker.fetch(new Request("https://x", { method: "POST", body, headers }), env, {})).json()).data.content;
+  };
+  const command = { type: 2, data: { name: "순위" } };
+  assert.match(await send(command), /기록이 없어요/);
+  env.DB.db.prepare("UPDATE usage SET count = ?").run(PER_HOUR);
+  assert.match(await send(command), /너무 많이/);
+  assert.match(await send({ type: 5, data: { custom_id: "없는창" } }), /모르는 요청/);
+});
+test("매분 확인하는 오늘 기록은 색인으로 찾는다", () => {
+  const plan = database().db.prepare("EXPLAIN QUERY PLAN SELECT user_id FROM study WHERE day = '2026-12-29' AND last_tick = 1").all();
+  assert.match(plan[0].detail, /USING INDEX study_day/);
+});

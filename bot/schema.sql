@@ -18,6 +18,13 @@ CREATE TABLE IF NOT EXISTS study (
   last_tick INTEGER NOT NULL,  -- 마지막으로 더한 때(분 단위). 같은 분을 두 번 더하지 않는다.
   PRIMARY KEY (user_id, day)
 );
+-- 1분마다 오늘 기록을 찾는다. 없으면 쌓인 기록을 매번 전부 읽어 D1 무료 한도를 넘길 수 있다.
+CREATE INDEX IF NOT EXISTS study_day ON study (day);
+CREATE TABLE IF NOT EXISTS usage (
+  user_id TEXT PRIMARY KEY,
+  hour    INTEGER NOT NULL,  -- 마지막으로 쓴 시각(시간 단위)
+  count   INTEGER NOT NULL   -- 그 시간에 쓴 명령어와 버튼 횟수
+);
 CREATE TABLE IF NOT EXISTS weeklies (
   week TEXT PRIMARY KEY  -- 결과를 올린 주의 월요일. 두 번 올리지 않는다.
 );

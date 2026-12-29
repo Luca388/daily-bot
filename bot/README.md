@@ -60,6 +60,7 @@ npx wrangler secret put DISCORD_BOT_TOKEN
 - 서버, 채널: `wrangler.toml`
 - 공부한 날로 치는 시간과 잔디가 진해지는 시간: `src/logic.js`의 `LEVEL_MINUTES`
 - `/글쓰기` 양식: `src/templates.js`
+- 한 사람이 1시간에 쓸 수 있는 횟수: `src/limit.js`의 `PER_HOUR`
 - 새 기능: `src/features/`에 파일을 만들고 `src/features/index.js` 목록에 추가
 
 고친 뒤에는 `npm test`를 돌리고 `npm run db:remote && npm run register && npm run deploy`를 실행합니다. 바뀐 게 없는 단계는 그냥 지나갑니다.
@@ -68,6 +69,7 @@ npx wrangler secret put DISCORD_BOT_TOKEN
 
 - 화면공유나 캠이 켜졌는지만 보고, 무엇을 보여주는지는 알 수 없습니다.
 - 공부시간은 최근에 가입한 40명까지 잽니다(Cloudflare 무료 요금제 제한).
+- 명령어와 버튼은 한 사람이 1시간에 60번까지 쓸 수 있습니다. 공부시간을 재는 것과는 상관없습니다.
 - 채팅 내용은 읽지 못합니다.
 - 만든 방이 비었는지는 참여한 사람만 보고 판단합니다. 참여하지 않은 사람만 있으면 빈 방으로 보고 지웁니다.
 
