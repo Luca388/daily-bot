@@ -34,7 +34,7 @@ export function nextName(used) {
 const panel = (ownerId, restId) => ({
   embeds: [{
     title: "공부방 안내",
-    description: `여기 있는 시간은 공부시간으로 재고, <#${restId}>에서는 멈춰요.\n모두 나가고 ${EMPTY_MINUTES}분이 지나면 방이 없어져요.\n\n방장 <@${ownerId}>`,
+    description: `여기서 **화면공유나 캠을 켜면** 공부시간을 재고, <#${restId}>에서는 멈춰요.\n모두 나가고 ${EMPTY_MINUTES}분이 지나면 방이 없어져요.\n\n방장 <@${ownerId}>`,
     color: COLOR,
   }],
   components: [{ type: 1, components: [

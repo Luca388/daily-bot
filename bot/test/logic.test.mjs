@@ -35,9 +35,10 @@ test("현황판에 공부 중과 목표가 보이고, 지난 판에는 버튼과
     { name: "다", ...rec({ [d]: 4 }) },
     { name: "라", ...rec() },
     { name: "마", goal: 90, ...rec() },
+    { name: "바", idle: true, studying: true, ...rec({ [d]: 20 }) },
   ];
   const first = (open) => board(people, d, open).embeds[0].description.split("\n\n").map((b) => b.split("\n")[0]);
-  assert.deepEqual(first(true), ["**가** 🟢 공부 중 · 1시간 10분 / 3시간", "**나** 1시간 / 1시간 ✅", "**다** 4분", "**라** 아직", "**마** 0분 / 1시간 30분"]);
+  assert.deepEqual(first(true), ["**가** 🟢 공부 중 · 1시간 10분 / 3시간", "**나** 1시간 / 1시간 ✅", "**다** 4분", "**라** 아직", "**마** 0분 / 1시간 30분", "**바** ⏸️ 화공·캠 꺼짐 · 20분"]);
   assert.equal(first(false)[0], "**가** 1시간 10분 / 3시간");
   assert.equal(first(false)[3], "**라** 쉰 날");
   assert.equal(board(people, d, false).components.length, 0);

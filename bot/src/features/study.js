@@ -1,4 +1,4 @@
-// 공부용 음성방에 있는 시간을 잰다. 1분마다 디스코드에 어느 방에 있는지 묻는다.
+// 공부용 음성방에서 화면공유나 캠을 켠 시간을 잰다. 1분마다 디스코드에 어느 방에 있는지 묻는다.
 import { api, COLOR, escapeMd, options, reply, say } from "../discord.js";
 import { duration, kst, periods, total } from "../logic.js";
 import { join, myRecord, records, refreshBoard } from "./board.js";
@@ -50,34 +50,45 @@ export async function onTick(env, now) {
   const tick = Math.floor(now / 60_000);
   const { results } = await env.DB.prepare("SELECT user_id FROM members ORDER BY joined DESC LIMIT ?1").bind(MAX_PEOPLE).all();
   const rooms = await listRooms(env).catch((e) => { console.error(e); return []; }); // 방을 못 읽어도 시간은 잰다.
-  const at = await Promise.all(results.map(async ({ user_id }) => ({ user_id, room: await voiceRoom(env, user_id) })));
-  const here = at.filter((p) => p.room === env.STUDY_CHANNEL_ID || rooms.some((r) => r.focus_id === p.room)).map((p) => p.user_id);
+  const at = await Promise.all(results.map(async ({ user_id }) => ({ user_id, ...(await voiceState(env, user_id)) })));
+  const inRoom = at.filter((p) => p.room && (p.room === env.STUDY_CHANNEL_ID || rooms.some((r) => r.focus_id === p.room)));
+  const here = inRoom.filter((p) => p.live).map((p) => p.user_id);
+  const idle = inRoom.filter((p) => !p.live).map((p) => p.user_id); // 화면공유와 캠이 꺼져 있어 시간을 재지 않는 사람
 
-  const before = await env.DB.prepare("SELECT user_id FROM study WHERE day = ?1 AND last_tick = ?2").bind(day, tick - 1).all();
-  if (here.length) {
-    await env.DB.batch(here.map((id) => env.DB.prepare(
+  const [wasHere, wasIdle] = await env.DB.batch([
+    env.DB.prepare("SELECT user_id FROM study WHERE day = ?1 AND last_tick = ?2").bind(day, tick - 1),
+    env.DB.prepare("SELECT user_id FROM idle WHERE last_tick = ?1").bind(tick - 1),
+  ]);
+  const writes = [
+    ...here.map((id) => env.DB.prepare(
       `INSERT INTO study (user_id, day, minutes, last_tick) VALUES (?1, ?2, 1, ?3)
        ON CONFLICT (user_id, day) DO UPDATE SET minutes = minutes + 1, last_tick = ?3 WHERE last_tick < ?3`,
-    ).bind(id, day, tick)));
-  }
+    ).bind(id, day, tick)),
+    ...idle.map((id) => env.DB.prepare(
+      "INSERT INTO idle (user_id, last_tick) VALUES (?1, ?2) ON CONFLICT (user_id) DO UPDATE SET last_tick = ?2",
+    ).bind(id, tick)),
+  ];
+  if (writes.length) await env.DB.batch(writes);
 
-  // 현황판은 누가 들어오거나 나갔을 때와, 공부한 사람이 있으면 10분마다 고친다.
-  const moved = here.length !== before.results.length || before.results.some((r) => !here.includes(r.user_id));
+  // 현황판은 누가 들어오거나 나가거나 화면을 켜고 껐을 때와, 공부한 사람이 있으면 10분마다 고친다.
+  const changed = (before, now) => before.results.length !== now.length || before.results.some((r) => !now.includes(r.user_id));
   const recent = tick % 10 === 0
     && (await env.DB.prepare("SELECT 1 FROM study WHERE day = ?1 AND last_tick > ?2").bind(day, tick - 10).first());
-  if (moved || recent) await refreshBoard(env, tick);
+  if (changed(wasHere, here) || changed(wasIdle, idle) || recent) await refreshBoard(env, tick);
 
   // 위치를 못 읽은 사람이 있으면 어느 방에 있을지 모르니 모든 방에 사람이 있는 것으로 본다.
   const unsure = at.some((p) => p.room === undefined);
   if (rooms.length) await sweepRooms(env, tick, rooms.filter((r) => unsure || at.some((p) => p.room === r.focus_id || p.room === r.rest_id)));
 }
 
-/** 지금 있는 음성방 ID. 없으면 null, 확인하지 못했으면 undefined. */
-async function voiceRoom(env, userId) {
+/** 지금 있는 음성방(room)과 화면공유나 캠을 켰는지(live). 음성방에 없으면 room이 null, 확인하지 못했으면 undefined. */
+async function voiceState(env, userId) {
   try {
-    return (await api(env, "GET", `/guilds/${env.GUILD_ID}/voice-states/${userId}`)).channel_id;
+    const { channel_id, self_stream, self_video } = await api(env, "GET", `/guilds/${env.GUILD_ID}/voice-states/${userId}`);
+    return { room: channel_id, live: Boolean(self_stream || self_video) };
   } catch (e) {
-    if (e.status === 404 || e.status === 403) return null; // 음성방에 없거나, 봇이 못 들어가는 비공개 방에 있다.
+    if (e.status === 404 || e.status === 403) return { room: null }; // 음성방에 없거나, 봇이 못 들어가는 비공개 방에 있다.
     console.error(e);
+    return { room: undefined };
   }
 }

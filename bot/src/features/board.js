@@ -21,7 +21,7 @@ export async function myRecord(it, env, ctx) {
   const known = await env.DB.prepare("SELECT 1 FROM members WHERE user_id = ?1").bind(id).first();
   await join(env, it.member);
   if (!known) ctx.waitUntil(refreshBoard(env));
-  const headline = known ? "내 기록" : `참여 완료! 이제 <#${env.STUDY_CHANNEL_ID}>에 들어가면 시간을 자동으로 재요.`;
+  const headline = known ? "내 기록" : `참여 완료! 이제 <#${env.STUDY_CHANNEL_ID}>에 들어가서 화면공유나 캠을 켜면 시간을 재요.`;
   return say(receipt((await records(env, day, id)).get(id), day, headline));
 }
 
@@ -40,10 +40,10 @@ export async function onTick(env) {
 export async function records(env, day, id = null) {
   const since = addDays(day, -366);
   const [members, study] = await env.DB.batch([
-    env.DB.prepare("SELECT user_id, name, goals.minutes AS goal FROM members LEFT JOIN goals USING (user_id) WHERE joined <= ?1 AND (?2 IS NULL OR user_id = ?2) ORDER BY joined, user_id").bind(day, id),
+    env.DB.prepare("SELECT user_id, name, goals.minutes AS goal, idle.last_tick AS idleTick FROM members LEFT JOIN goals USING (user_id) LEFT JOIN idle USING (user_id) WHERE joined <= ?1 AND (?2 IS NULL OR user_id = ?2) ORDER BY joined, user_id").bind(day, id),
     env.DB.prepare("SELECT user_id, day, minutes, last_tick FROM study WHERE day > ?1 AND day <= ?2 AND (?3 IS NULL OR user_id = ?3)").bind(since, day, id),
   ]);
-  const people = new Map(members.results.map((m) => [m.user_id, { name: m.name, goal: m.goal ?? undefined, minutes: new Map() }]));
+  const people = new Map(members.results.map((m) => [m.user_id, { name: m.name, goal: m.goal ?? undefined, idleTick: m.idleTick, minutes: new Map() }]));
   for (const r of study.results) {
     const p = people.get(r.user_id);
     if (!p) continue;
@@ -81,7 +81,7 @@ async function postBoard(env, day) {
 }
 
 async function render(env, day, open, since = Math.floor(Date.now() / 60_000) - 1) {
-  const people = [...(await records(env, day)).values()].map((p) => ({ ...p, studying: p.lastTick >= since }));
+  const people = [...(await records(env, day)).values()].map((p) => ({ ...p, studying: p.lastTick >= since, idle: p.idleTick >= since }));
   const ddays = await env.DB.prepare("SELECT name, day FROM ddays WHERE day >= ?1 ORDER BY day LIMIT 10").bind(day).all();
   return board(people, day, open, ddays.results);
 }

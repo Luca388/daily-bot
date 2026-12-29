@@ -34,3 +34,7 @@ CREATE TABLE IF NOT EXISTS study_rooms (
   owner_id    TEXT NOT NULL UNIQUE,  -- 한 사람이 방 하나
   seen_tick   INTEGER NOT NULL       -- 마지막으로 사람이 있던 때(분 단위)
 );
+CREATE TABLE IF NOT EXISTS idle (
+  user_id   TEXT PRIMARY KEY,
+  last_tick INTEGER NOT NULL  -- 방에 있지만 화면공유와 캠이 꺼져 있던 마지막 때(분 단위)
+);

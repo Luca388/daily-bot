@@ -126,13 +126,13 @@ function progress({ minutes, goal }, day) {
   return goal ? `${duration(studied)} / ${duration(goal)}${studied >= goal ? " ✅" : ""}` : duration(studied);
 }
 
-/** people: [{ name, studying?: 지금 공부 중인지, ...record }], ddays: [{ name, day }] */
+/** people: [{ name, studying?: 지금 공부 중인지, idle?: 방에 있지만 화면공유와 캠이 꺼졌는지, ...record }], ddays: [{ name, day }] */
 export function board(people, today, open = true, ddays = []) {
   const blocks = people.map((p) => {
     const n = streak(p, today);
     const status = [
-      open && p.studying && "🟢 공부 중",
-      p.minutes.get(today) || p.goal ? progress(p, today) : open ? "아직" : "쉰 날",
+      open && (p.idle ? "⏸️ 화공·캠 꺼짐" : p.studying && "🟢 공부 중"),
+      p.minutes.get(today) || p.goal || (open && p.idle) ? progress(p, today) : open ? "아직" : "쉰 날",
       n > 1 && `${n}일 연속`,
     ].filter(Boolean).join(" · ");
     return `**${escapeMd(p.name)}** ${status}\n${strip(p, today, BOARD_DAYS, -1)}`;
