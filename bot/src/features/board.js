@@ -36,12 +36,11 @@ export async function onTick(env) {
   if (!(await env.DB.prepare("SELECT 1 FROM boards WHERE day = ?1").bind(day).first())) await postBoard(env, day);
 }
 
-/** 사람별 최근 1년 기록. id를 주면 그 사람만. */
-export async function records(env, day, id = null) {
-  const since = addDays(day, -366);
+/** since부터 day까지 사람별 기록. 기본은 최근 1년이고, id를 주면 그 사람만. */
+export async function records(env, day, id = null, since = addDays(day, -365)) {
   const [members, study] = await env.DB.batch([
     env.DB.prepare("SELECT user_id, name, goals.minutes AS goal, idle.last_tick AS idleTick FROM members LEFT JOIN goals USING (user_id) LEFT JOIN idle USING (user_id) WHERE joined <= ?1 AND (?2 IS NULL OR user_id = ?2) ORDER BY joined, user_id").bind(day, id),
-    env.DB.prepare("SELECT user_id, day, minutes, last_tick FROM study WHERE day > ?1 AND day <= ?2 AND (?3 IS NULL OR user_id = ?3)").bind(since, day, id),
+    env.DB.prepare("SELECT user_id, day, minutes, last_tick FROM study WHERE day >= ?1 AND day <= ?2 AND (?3 IS NULL OR user_id = ?3)").bind(since, day, id),
   ]);
   const people = new Map(members.results.map((m) => [m.user_id, { name: m.name, goal: m.goal ?? undefined, idleTick: m.idleTick, minutes: new Map() }]));
   for (const r of study.results) {
@@ -81,7 +80,7 @@ async function postBoard(env, day) {
 }
 
 async function render(env, day, open, since = Math.floor(Date.now() / 60_000) - 1) {
-  const people = [...(await records(env, day)).values()].map((p) => ({ ...p, studying: p.lastTick >= since, idle: p.idleTick >= since }));
+  const people = [...(await records(env, day, null, day)).values()].map((p) => ({ ...p, studying: p.lastTick >= since, idle: p.idleTick >= since }));
   const ddays = await env.DB.prepare("SELECT name, day FROM ddays WHERE day >= ?1 ORDER BY day LIMIT 10").bind(day).all();
   return board(people, day, open, ddays.results);
 }

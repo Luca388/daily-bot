@@ -14,11 +14,18 @@ test("연속은 해를 넘겨도 이어지고, 오늘 안 했다고 끊기지 �
   assert.equal(streak(r, "2027-01-02"), 3);
   assert.equal(streak(r, "2027-01-03"), 0);
 });
-test("현황판 잔디는 14칸이고 왼쪽 끝이 오늘이다", () => {
-  const cells = [...board([{ name: "가", ...rec({ "2026-12-29": 10 }) }], "2026-12-29").embeds[0].description.split("\n")[1]];
-  assert.equal(cells.length, 14);
-  assert.equal(cells[0], "🟩");
-  assert.equal(cells[1], "⬜");
+test("사람이 많으면 주간 결과는 한 줄씩 보여주고, 그래도 넘치면 빠진 사람 수를 적는다", () => {
+  const cells = Array.from({ length: 6 }, (_, i) => `<:grass_${i}:1587389210376020008>`); // 실제 봇 이모지 길이
+  const show = (n) => {
+    const people = Array.from({ length: n }, (_, i) => ({ name: `바위너구리${i}`, ...rec({ "2026-12-28": 70 }) }));
+    const { description } = weekly(people, "2027-01-03", cells).embeds[0];
+    assert.ok(description.length <= 4096);
+    return description.split("\n");
+  };
+  assert.ok(show(2)[1].startsWith(cells[2]));
+  assert.equal(show(40).length, 40);
+  assert.ok(show(40)[39].startsWith("🟩⬜⬜⬜⬜⬜⬜ **바위너구리39**"));
+  assert.match(show(300).at(-1), /^… 외 \d+명$/);
 });
 test("달력은 7칸씩이고 이번 달 날짜 수가 맞는다", () => {
   const g = monthGrid(rec({ "2026-12-01": 30 }), "2026-12-31").split("\n");
@@ -27,25 +34,37 @@ test("달력은 7칸씩이고 이번 달 날짜 수가 맞는다", () => {
   assert.equal([...g[0]][2], "🟩"); // 2026-12-01은 화요일
   assert.equal(monthGrid(rec(), "2026-02-28").split("\n").length, 4); // 일요일에 시작하는 28일
 });
-test("현황판에 공부 중과 목표가 보이고, 지난 판에는 버튼과 공부 중이 없다", () => {
+test("현황판은 공부 중, 많이 한 순서이고, 지난 판에는 버튼과 상태가 없다", () => {
   const d = "2026-12-29";
   const people = [
-    { name: "가", studying: true, goal: 180, ...rec({ [d]: 70 }) },
-    { name: "나", goal: 60, ...rec({ [d]: 60 }) },
-    { name: "다", ...rec({ [d]: 4 }) },
-    { name: "라", ...rec() },
-    { name: "마", goal: 90, ...rec() },
-    { name: "바", idle: true, studying: true, ...rec({ [d]: 20 }) },
+    { name: "가", goal: 60, ...rec({ [d]: 60 }) },
+    { name: "나", studying: true, goal: 180, ...rec({ [d]: 70 }) },
+    { name: "다", ...rec() },
+    { name: "라", idle: true, studying: true, ...rec({ [d]: 20 }) },
+    { name: "마_", studying: true, ...rec({ [d]: 90 }) },
   ];
-  const first = (open) => board(people, d, open).embeds[0].description.split("\n\n").map((b) => b.split("\n")[0]);
-  assert.deepEqual(first(true), ["**가** 🟢 공부 중 · 1시간 10분 / 3시간", "**나** 1시간 / 1시간 ✅", "**다** 4분", "**라** 아직", "**마** 0분 / 1시간 30분", "**바** ⏸️ 화공·캠 꺼짐 · 20분"]);
-  assert.equal(first(false)[0], "**가** 1시간 10분 / 3시간");
-  assert.equal(first(false)[3], "**라** 쉰 날");
-  assert.equal(board(people, d, false).components.length, 0);
+  const show = (open) => board(people, d, open).embeds[0].fields.map((f) => `${f.name}|${f.value}`);
+  assert.deepEqual(show(true), ["🔥 마\\_|1시간 30분", "🔥 나|1시간 10분", "⏸️ 라|20분\n화공·캠 꺼짐", "💤 가|1시간 ✅", "💤 다|아직", "\u200b|\u200b"]);
+  assert.deepEqual(show(false).slice(0, 5), ["마\\_|1시간 30분", "나|1시간 10분", "가|1시간 ✅", "라|20분", "다|쉰 날"]);
+  assert.equal(board(people, d).embeds[0].title, "12월 29일 · 2명 공부 중");
+  const closed = board(people, d, false);
+  assert.equal(closed.embeds[0].title, "12월 29일 공부");
+  assert.equal(closed.embeds[0].footer, undefined);
+  assert.equal(closed.components.length, 0);
+  assert.match(board([], d).embeds[0].description, /아직 아무도/);
 });
-test("사람이 많아도 임베드 제한을 넘지 않는다", () => {
-  const people = Array.from({ length: 300 }, (_, i) => ({ name: `사람${i}`, ...rec() }));
-  assert.ok(board(people, "2026-12-29").embeds[0].description.length <= 4096);
+test("사람이 많아도 디스코드 제한을 넘지 않는다", () => {
+  const ddays = Array.from({ length: 10 }, (_, i) => ({ name: "시험".repeat(20) + i, day: "2027-01-01" }));
+  for (const n of [1, 2, 24, 25, 26, 40, 300]) {
+    const people = Array.from({ length: n }, (_, i) => ({ name: "_".repeat(29) + i, idle: true, ...rec({ "2026-12-29": 605 }) }));
+    const { embeds } = board(people, "2026-12-29", true, ddays);
+    const shown = embeds.flatMap((e) => e.fields).filter((f) => f.inline && f.name !== "\u200b").length;
+    const size = embeds.reduce((sum, e) => sum + (e.title ?? "").length + (e.footer?.text ?? "").length + e.fields.reduce((t, f) => t + f.name.length + f.value.length, 0), 0);
+    assert.ok(size <= 6000 && embeds.length <= 10, `${n}명 ${size}자`);
+    assert.ok(embeds.every((e) => e.fields.length <= 25));
+    if (n <= 40) assert.equal(shown, n);
+    else assert.match(embeds.at(-1).footer.text, new RegExp(`외 ${n - shown}명`));
+  }
 });
 test("디데이 표시와 날짜 읽기", () => {
   assert.equal(ddayLabel("2027-01-01", "2026-12-29"), "D-3");

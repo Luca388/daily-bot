@@ -24,7 +24,7 @@ export const onCommand = {
       : env.DB.prepare("DELETE FROM goals WHERE user_id = ?1").bind(id)
     ).run();
     ctx.waitUntil(refreshBoard(env));
-    return say(minutes ? `하루 목표를 ${duration(minutes)}으로 정했어요. 현황판에 같이 보여요.` : "목표를 지웠어요.");
+    return say(minutes ? `하루 목표를 ${duration(minutes)}으로 정했어요. 채우면 현황판에 ✅가 붙어요.` : "목표를 지웠어요.");
   },
   async 순위(it, env) {
     const { day } = kst();
