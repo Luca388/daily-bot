@@ -1,5 +1,5 @@
 // 공부용 음성방에서 화면공유나 캠을 켠 시간을 잰다. 1분마다 디스코드에 어느 방에 있는지 묻는다.
-import { api, COLOR, escapeMd, options, reply, say } from "../discord.js";
+import { api, COLOR, escapeMd, nameOf, options, reply, say } from "../discord.js";
 import { duration, kst, periods, total } from "../logic.js";
 import { saveFace } from "./faces.js";
 import { join, myRecord, records, refreshBoard } from "./board.js";
@@ -49,9 +49,9 @@ export const onCommand = {
 export async function onTick(env, now) {
   const { day } = kst(now);
   const tick = Math.floor(now / 60_000);
-  const { results } = await env.DB.prepare("SELECT user_id FROM members ORDER BY joined DESC LIMIT ?1").bind(MAX_PEOPLE).all();
+  const { results } = await env.DB.prepare("SELECT user_id, name FROM members ORDER BY joined DESC LIMIT ?1").bind(MAX_PEOPLE).all();
   const rooms = await listRooms(env).catch((e) => { console.error(e); return []; }); // 방을 못 읽어도 시간은 잰다.
-  const at = await Promise.all(results.map(async ({ user_id }) => ({ user_id, ...(await voiceState(env, user_id)) })));
+  const at = await Promise.all(results.map(async ({ user_id, name }) => ({ user_id, name, ...(await voiceState(env, user_id)) })));
   const inRoom = at.filter((p) => p.room && (p.room === env.STUDY_CHANNEL_ID || rooms.some((r) => r.focus_id === p.room)));
   const here = inRoom.filter((p) => p.live).map((p) => p.user_id);
   const idle = inRoom.filter((p) => !p.live).map((p) => p.user_id); // 화면공유와 캠이 꺼져 있어 시간을 재지 않는 사람
@@ -69,13 +69,15 @@ export async function onTick(env, now) {
       "INSERT INTO idle (user_id, last_tick) VALUES (?1, ?2) ON CONFLICT (user_id) DO UPDATE SET last_tick = ?2",
     ).bind(id, tick)),
   ];
+  const renamed = at.filter((p) => p.nick && p.nick !== p.name);
+  writes.push(...renamed.map((p) => env.DB.prepare("UPDATE members SET name = ?2 WHERE user_id = ?1").bind(p.user_id, p.nick)));
   if (writes.length) await env.DB.batch(writes);
 
-  // 현황판은 누가 들어오거나 나가거나 화면을 켜고 껐을 때와, 공부한 사람이 있으면 10분마다 고친다.
+  // 현황판은 누가 들어오거나 나가거나 화면을 켜고 껐을 때, 이름을 바꿨을 때와, 공부한 사람이 있으면 10분마다 고친다.
   const changed = (before, now) => before.results.length !== now.length || before.results.some((r) => !now.includes(r.user_id));
   const recent = tick % 10 === 0
     && (await env.DB.prepare("SELECT 1 FROM study WHERE day = ?1 AND last_tick > ?2").bind(day, tick - 10).first());
-  if (changed(wasHere, here) || changed(wasIdle, idle) || recent) await refreshBoard(env, tick);
+  if (changed(wasHere, here) || changed(wasIdle, idle) || renamed.length || recent) await refreshBoard(env, tick);
   // 한 번에 쓸 수 있는 시간이 짧아서, 판을 안 고친 분에 한 사람씩만 사진을 만든다.
   else if (await saveFace(env, inRoom, tick)) await refreshBoard(env, tick);
 
@@ -84,11 +86,11 @@ export async function onTick(env, now) {
   if (rooms.length) await sweepRooms(env, tick, rooms.filter((r) => unsure || at.some((p) => p.room === r.focus_id || p.room === r.rest_id)));
 }
 
-/** 지금 있는 음성방(room), 화면공유나 캠을 켰는지(live), 프로필 사진 번호(avatar). 음성방에 없으면 room이 null, 확인하지 못했으면 undefined. */
+/** 지금 있는 음성방(room), 화면공유나 캠을 켰는지(live), 프로필 사진 번호(avatar), 지금 이름(nick). 음성방에 없으면 room이 null, 확인하지 못했으면 undefined. */
 async function voiceState(env, userId) {
   try {
     const { channel_id, self_stream, self_video, member } = await api(env, "GET", `/guilds/${env.GUILD_ID}/voice-states/${userId}`);
-    return { room: channel_id, live: Boolean(self_stream || self_video), avatar: member?.user.avatar };
+    return { room: channel_id, live: Boolean(self_stream || self_video), avatar: member?.user.avatar, nick: member && nameOf(member) };
   } catch (e) {
     if (e.status === 404 || e.status === 403) return { room: null }; // 음성방에 없거나, 봇이 못 들어가는 비공개 방에 있다.
     console.error(e);
