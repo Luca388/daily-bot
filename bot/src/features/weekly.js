@@ -10,7 +10,7 @@ export async function onTick(env, now) {
   if (!meta.changes) return;
   try {
     const sunday = addDays(week, -1);
-    const people = [...(await records(env, sunday)).values()];
+    const people = [...(await records(env, sunday, addDays(sunday, -13))).values()];
     if (people.length) await api(env, "POST", `/channels/${env.CHANNEL_ID}/messages`, weekly(people, sunday));
   } catch (e) {
     await env.DB.prepare("DELETE FROM weeklies WHERE week = ?1").bind(week).run(); // 다음 분에 다시 해 본다.

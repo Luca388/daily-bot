@@ -31,7 +31,7 @@ async function fillRecord(it, env) {
     const known = await env.DB.prepare("SELECT 1 FROM members WHERE user_id = ?1").bind(id).first();
     await join(env, it.member);
     const headline = known ? "**내 기록**" : `**참여 완료!** 이제 <#${env.STUDY_CHANNEL_ID}>에 들어가서 화면공유나 캠을 켜면 시간을 재요.`;
-    const record = (await records(env, day, id)).get(id);
+    const record = (await records(env, day, addDays(day, -365), id)).get(id);
     const chart = await weekChart(record, periods(day)["이번 주"], day).catch(console.error); // 그래프가 안 돼도 기록은 보여준다.
     await answer(receipt(record, day, headline, chart && "week.png"), chart && [{ name: "week.png", bytes: chart }]);
     if (!known) await refreshBoard(env);
@@ -52,11 +52,13 @@ export async function onTick(env) {
   if (!(await env.DB.prepare("SELECT 1 FROM boards WHERE day = ?1").bind(day).first())) await postBoard(env, day);
 }
 
-/** since부터 day까지 사람별 기록. 기본은 최근 1년이고, id를 주면 그 사람만. */
-export async function records(env, day, id = null, since = addDays(day, -365)) {
+/** since부터 day까지 사람별 기록. id를 주면 그 사람만. DB를 읽은 줄 수만큼 무료 한도가 줄어서, 필요한 날짜와 사람만 읽는다. */
+export async function records(env, day, since, id) {
+  const [who, whose] = id ? [" AND user_id = ?2", " AND user_id = ?3"] : ["", ""]; // 조건을 하나로 합치면 색인을 못 쓴다.
+  const only = id ? [id] : [];
   const [members, study] = await env.DB.batch([
-    env.DB.prepare("SELECT user_id, name, goals.minutes AS goal, idle.last_tick AS idleTick FROM members LEFT JOIN goals USING (user_id) LEFT JOIN idle USING (user_id) WHERE joined <= ?1 AND (?2 IS NULL OR user_id = ?2) ORDER BY joined, user_id").bind(day, id),
-    env.DB.prepare("SELECT user_id, day, minutes, last_tick FROM study WHERE day >= ?1 AND day <= ?2 AND (?3 IS NULL OR user_id = ?3)").bind(since, day, id),
+    env.DB.prepare(`SELECT user_id, name, goals.minutes AS goal, idle.last_tick AS idleTick FROM members LEFT JOIN goals USING (user_id) LEFT JOIN idle USING (user_id) WHERE joined <= ?1${who} ORDER BY joined, user_id`).bind(day, ...only),
+    env.DB.prepare(`SELECT user_id, day, minutes, last_tick FROM study WHERE day >= ?1 AND day <= ?2${whose}`).bind(since, day, ...only),
   ]);
   const people = new Map(members.results.map((m) => [m.user_id, { id: m.user_id, name: m.name, goal: m.goal ?? undefined, idleTick: m.idleTick, minutes: new Map() }]));
   for (const r of study.results) {
@@ -99,7 +101,7 @@ async function postBoard(env, day) {
 }
 
 async function render(env, day, open, since = Math.floor(Date.now() / 60_000) - 1) {
-  const all = [...(await records(env, day, null, day)).values()].map((p) => ({ ...p, studying: p.lastTick >= since, idle: p.idleTick >= since }));
+  const all = [...(await records(env, day, day)).values()].map((p) => ({ ...p, studying: p.lastTick >= since, idle: p.idleTick >= since }));
   const people = sortBoard(all, day, open);
   const files = await pictures(env, people.filter((p) => p.minutes.get(day) || (open && presence(p))).slice(0, MAX_CARDS), day, open);
   const ddays = await env.DB.prepare("SELECT name, day FROM ddays WHERE day >= ?1 ORDER BY day LIMIT 10").bind(day).all();

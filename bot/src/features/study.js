@@ -30,8 +30,9 @@ export const onCommand = {
   async 순위(it, env) {
     const { day } = kst();
     const 기간 = options(it).기간 ?? "이번 주";
-    const rows = [...(await records(env, day)).values()]
-      .map((p) => ({ name: p.name, sum: total(p, periods(day)[기간], day) }))
+    const since = periods(day)[기간];
+    const rows = [...(await records(env, day, since)).values()]
+      .map((p) => ({ name: p.name, sum: total(p, since, day) }))
       .filter((r) => r.sum > 0)
       .sort((a, b) => b.sum - a.sum)
       .slice(0, 20);
@@ -60,15 +61,16 @@ export async function onTick(env, now) {
     env.DB.prepare("SELECT user_id FROM study WHERE day = ?1 AND last_tick = ?2").bind(day, tick - 1),
     env.DB.prepare("SELECT user_id FROM idle WHERE last_tick = ?1").bind(tick - 1),
   ]);
-  const writes = [
-    ...here.map((id) => env.DB.prepare(
-      `INSERT INTO study (user_id, day, minutes, last_tick) VALUES (?1, ?2, 1, ?3)
-       ON CONFLICT (user_id, day) DO UPDATE SET minutes = minutes + 1, last_tick = ?3 WHERE last_tick < ?3`,
-    ).bind(id, day, tick)),
-    ...idle.map((id) => env.DB.prepare(
-      "INSERT INTO idle (user_id, last_tick) VALUES (?1, ?2) ON CONFLICT (user_id) DO UPDATE SET last_tick = ?2",
-    ).bind(id, tick)),
-  ];
+  // 여러 사람을 문장 하나로 저장한다. (WHERE true는 SQLite가 ON CONFLICT를 JOIN으로 읽지 않게 하는 표시)
+  const writes = [];
+  if (here.length) writes.push(env.DB.prepare(
+    `INSERT INTO study (user_id, day, minutes, last_tick) SELECT value, ?2, 1, ?3 FROM json_each(?1) WHERE true
+     ON CONFLICT (user_id, day) DO UPDATE SET minutes = minutes + 1, last_tick = ?3 WHERE last_tick < ?3`,
+  ).bind(JSON.stringify(here), day, tick));
+  if (idle.length) writes.push(env.DB.prepare(
+    `INSERT INTO idle (user_id, last_tick) SELECT value, ?2 FROM json_each(?1) WHERE true
+     ON CONFLICT (user_id) DO UPDATE SET last_tick = ?2`,
+  ).bind(JSON.stringify(idle), tick));
   const renamed = at.filter((p) => p.nick && p.nick !== p.name);
   writes.push(...renamed.map((p) => env.DB.prepare("UPDATE members SET name = ?2 WHERE user_id = ?1").bind(p.user_id, p.nick)));
   if (writes.length) await env.DB.batch(writes);
