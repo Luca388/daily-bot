@@ -100,6 +100,12 @@ function lines(rows) {
   return out.trim();
 }
 
+/** 그 전주와 견준 말. 전주 기록이 없으면(새로 온 사람 등) 비운다. */
+function change(now, before) {
+  if (!before) return "";
+  return now === before ? " (전주와 같음)" : ` (전주보다 ${now > before ? "+" : "-"}${duration(Math.abs(now - before))})`;
+}
+
 /** 일요일로 끝나는 한 주의 결과. 공부시간이 많은 사람부터. */
 export function weekly(people, sunday, cells = CELLS) {
   const monday = addDays(sunday, -6);
@@ -109,11 +115,12 @@ export function weekly(people, sunday, cells = CELLS) {
       strip: strip(p, monday, sunday, cells),
       plain: strip(p, monday, sunday, PLAIN),
       minutes: total(p, monday, sunday),
+      before: total(p, addDays(monday, -7), addDays(monday, -1)),
       days: studyDays(p, monday, sunday),
       goals: p.goal && [...p.minutes].filter(([d, m]) => d >= monday && d <= sunday && m >= p.goal).length,
     }))
     .sort((a, b) => b.minutes - a.minutes || b.days - a.days)
-    .map((r) => ({ ...r, text: `**${escapeMd(r.name)}** ${duration(r.minutes)} · 공부한 날 ${r.days}일${r.goals === undefined ? "" : ` · 목표 달성 ${r.goals}일`}` }));
+    .map((r) => ({ ...r, text: `**${escapeMd(r.name)}** ${duration(r.minutes)}${change(r.minutes, r.before)} · 공부한 날 ${r.days}일${r.goals === undefined ? "" : ` · 목표 달성 ${r.goals}일`}` }));
   const full = rows.map((r) => `${r.text}\n${r.strip}`).join("\n\n");
   return {
     embeds: [{
