@@ -1,7 +1,7 @@
 // 월요일이 되면 지난주(월~일) 결과를 출석체크 채널에 한 번 올린다.
 import { api } from "../discord.js";
 import { addDays, kst, periods, weekly } from "../logic.js";
-import { records } from "./attendance.js";
+import { records } from "./board.js";
 
 export async function onTick(env, now) {
   const week = periods(kst(now).day)["이번 주"];

@@ -2,10 +2,10 @@
 import { COLOR, escapeMd } from "./discord.js";
 import custom from "./emojis.js";
 
-// 0: 결석, 1: 출석, 2: 1시간, 3: 3시간, 4: 5시간 이상, 5: 빈칸
+// 0: 공부 안 한 날, 1: 10분, 2: 1시간, 3: 3시간, 4: 5시간 이상, 5: 빈칸
 const CELLS = custom.length === 6 ? custom : ["⬜", "🟩", "🟩", "🟩", "🟩", "⬛"];
 const BLANK = 5;
-const LEVEL_MINUTES = [60, 180, 300];
+export const LEVEL_MINUTES = [10, 60, 180, 300]; // 첫 값을 넘기면 공부한 날로 친다.
 export const BOARD_DAYS = 14;
 const DAY_MS = 86_400_000;
 
@@ -17,21 +17,20 @@ export function kst(now = Date.now()) {
 export const addDays = (day, n) =>
   new Date(Date.parse(day) + n * DAY_MS).toISOString().slice(0, 10);
 
-/** record: { days: 출석한 날 Set, minutes: 날짜별 공부한 분 Map } */
-export const emptyRecord = () => ({ days: new Set(), minutes: new Map() });
+/** record: { minutes: 날짜별 공부한 분 Map } */
+export const level = ({ minutes }, day) => LEVEL_MINUTES.filter((m) => (minutes.get(day) ?? 0) >= m).length;
 
-export function level({ days, minutes }, day) {
-  if (!days.has(day)) return 0;
-  return 1 + LEVEL_MINUTES.filter((m) => (minutes.get(day) ?? 0) >= m).length;
-}
-
-/** 연속 출석. 오늘 아직 안 했으면 어제까지로 센다. */
-export function streak(days, today) {
-  let day = days.has(today) ? today : addDays(today, -1);
+/** 공부한 날이 며칠째 이어지는지. 오늘 아직 안 했으면 어제까지로 센다. */
+export function streak(record, today) {
+  let day = level(record, today) ? today : addDays(today, -1);
   let n = 0;
-  for (; days.has(day); day = addDays(day, -1)) n++;
+  for (; level(record, day); day = addDays(day, -1)) n++;
   return n;
 }
+
+/** since부터 today까지 공부한 날 수. */
+export const studyDays = (record, since, today) =>
+  [...record.minutes.keys()].filter((day) => day >= since && day <= today && level(record, day)).length;
 
 export function strip(record, today, length = BOARD_DAYS) {
   let out = "";
@@ -106,35 +105,34 @@ export function weekly(people, sunday) {
       name: p.name,
       strip: strip(p, sunday, 7),
       minutes: total(p, monday, sunday),
-      attended: [...p.days].filter((d) => d >= monday && d <= sunday).length,
+      days: studyDays(p, monday, sunday),
     }))
-    .sort((a, b) => b.minutes - a.minutes || b.attended - a.attended);
+    .sort((a, b) => b.minutes - a.minutes || b.days - a.days);
   return {
     embeds: [{
       title: `지난주 결과 (${label(monday)} ~ ${label(sunday)})`,
-      description: fit(rows.map((r) => `**${escapeMd(r.name)}** 공부 ${duration(r.minutes)} · 출석 ${r.attended}일\n${r.strip}`)),
+      description: fit(rows.map((r) => `**${escapeMd(r.name)}** ${duration(r.minutes)} · 공부한 날 ${r.days}일\n${r.strip}`)),
       color: COLOR,
       footer: { text: "공부시간 많은 순 · 잔디는 월요일부터 일요일" },
     }],
   };
 }
 
-/** people: [{ name, time?: 오늘 출석 시각, ...record }], ddays: [{ name, day }] */
+/** people: [{ name, ...record }], ddays: [{ name, day }] */
 export function board(people, today, open = true, ddays = []) {
   const blocks = people.map((p) => {
     const studied = p.minutes.get(today);
-    const n = streak(p.days, today);
+    const n = streak(p, today);
     const status = [
-      p.time ? `✅ ${p.time}` : open ? "아직" : "결석",
-      studied && `공부 ${duration(studied)}`,
+      studied ? `${level(p, today) ? "✅ " : ""}${duration(studied)}` : open ? "아직" : "쉰 날",
       n > 1 && `${n}일 연속`,
     ].filter(Boolean).join(" · ");
     return `**${escapeMd(p.name)}** ${status}\n${strip(p, today)}`;
   });
   return {
     embeds: [{
-      title: `${label(today)} 출석`,
-      description: fit(blocks) || "아직 아무도 없어요. 첫 번째로 눌러 보세요.",
+      title: `${label(today)} 공부`,
+      description: fit(blocks) || "아직 아무도 없어요. 아래 버튼을 눌러 참여해 보세요.",
       color: COLOR,
       fields: ddays.length
         ? [{ name: "디데이", value: ddays.slice(0, 10).map((d) => `**${ddayLabel(d.day, today)}** ${escapeMd(d.name)}`).join("\n") }]
@@ -142,17 +140,17 @@ export function board(people, today, open = true, ddays = []) {
       footer: { text: `최근 ${BOARD_DAYS}일 · 오른쪽 끝이 ${open ? "오늘" : label(today)}` },
     }],
     components: open
-      ? [{ type: 1, components: [{ type: 2, style: 3, label: "출석하기", custom_id: `checkin:${today}` }] }]
+      ? [{ type: 1, components: [{ type: 2, style: 3, label: "참여 · 내 기록", custom_id: "join" }] }]
       : [],
   };
 }
 
 export function receipt(record, today, headline) {
-  const month = [...record.days].filter((d) => d.startsWith(today.slice(0, 7))).length;
+  const month = studyDays(record, `${today.slice(0, 7)}-01`, today);
   const sums = Object.entries(periods(today)).map(([name, since]) => `${name} ${duration(total(record, since, today))}`);
   return [
     headline,
-    `**${streak(record.days, today)}일 연속** · 이번 달 ${month}/${Number(today.slice(8, 10))}일 출석`,
+    `**${streak(record, today)}일 연속** · 이번 달 ${month}일 공부`,
     `공부시간 ${sums.join(" · ")}`,
     "",
     monthGrid(record, today),

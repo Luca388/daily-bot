@@ -1,7 +1,7 @@
 # daily-bot
 
 디스코드 서버에서 쓰는 봇입니다. 두 부분이 따로 돌아갑니다.
-- [`bot/`](bot/README.md): 출석, 공부시간, 디데이 (Cloudflare Workers)
+- [`bot/`](bot/README.md): 공부시간, 잔디, 디데이 (Cloudflare Workers)
 - `briefing.py`: 아침 뉴스 브리핑 (리눅스 서버 cron)
 
 아래는 브리핑 설명입니다.

@@ -1,6 +1,6 @@
 import { escapeMd, options, reply, say } from "../discord.js";
 import { ddayLabel, kst, parseDay } from "../logic.js";
-import { refreshBoard } from "./attendance.js";
+import { refreshBoard } from "./board.js";
 
 const name = { type: 3, name: "이름", description: "예: 정보보안기사", required: true, max_length: 50 };
 
