@@ -1,7 +1,7 @@
-// 음성방 '공부중'에 있는 시간을 잰다. 1분마다 디스코드에 어느 방에 있는지 묻는다.
+// 공부용 음성방에 있는 시간을 잰다. 1분마다 디스코드에 어느 방에 있는지 묻는다.
 import { api, COLOR, escapeMd, options, reply, say } from "../discord.js";
-import { duration, kst, LEVEL_MINUTES, periods, total } from "../logic.js";
-import { myRecord, records, refreshBoard } from "./board.js";
+import { duration, kst, periods, total } from "../logic.js";
+import { join, myRecord, records, refreshBoard } from "./board.js";
 
 const MAX_PEOPLE = 40; // Cloudflare 무료 요금제는 한 번에 요청을 50개까지 보낸다
 
@@ -9,10 +9,22 @@ const choices = Object.keys(periods("2026-01-01")).map((name) => ({ name, value:
 export const commands = [
   { name: "내기록", description: "내 공부시간과 잔디를 봐요 (나만 보여요)" },
   { name: "순위", description: "공부시간 순위를 봐요", options: [{ type: 3, name: "기간", description: "안 고르면 이번 주", choices }] },
+  { name: "목표", description: "하루 공부 목표를 정해요", options: [{ type: 10, name: "시간", description: "예: 3, 1.5 (0을 넣으면 목표를 지워요)", required: true, min_value: 0, max_value: 16 }] },
 ];
 
 export const onCommand = {
   내기록: myRecord,
+  async 목표(it, env, ctx) {
+    const minutes = Math.round(options(it).시간 * 60);
+    const id = it.member.user.id;
+    await join(env, it.member);
+    await (minutes
+      ? env.DB.prepare("INSERT INTO goals (user_id, minutes) VALUES (?1, ?2) ON CONFLICT (user_id) DO UPDATE SET minutes = ?2").bind(id, minutes)
+      : env.DB.prepare("DELETE FROM goals WHERE user_id = ?1").bind(id)
+    ).run();
+    ctx.waitUntil(refreshBoard(env));
+    return say(minutes ? `하루 목표를 ${duration(minutes)}으로 정했어요. 현황판에 같이 보여요.` : "목표를 지웠어요.");
+  },
   async 순위(it, env) {
     const { day } = kst();
     const 기간 = options(it).기간 ?? "이번 주";
@@ -38,20 +50,19 @@ export async function onTick(env, now) {
   const { results } = await env.DB.prepare("SELECT user_id FROM members ORDER BY joined DESC LIMIT ?1").bind(MAX_PEOPLE).all();
   const here = (await Promise.all(results.map(async ({ user_id }) => ((await inStudyRoom(env, user_id)) ? user_id : null)))).filter(Boolean);
 
-  let reached = false;
+  const before = await env.DB.prepare("SELECT user_id FROM study WHERE day = ?1 AND last_tick = ?2").bind(day, tick - 1).all();
   if (here.length) {
-    const done = await env.DB.batch(here.map((id) => env.DB.prepare(
+    await env.DB.batch(here.map((id) => env.DB.prepare(
       `INSERT INTO study (user_id, day, minutes, last_tick) VALUES (?1, ?2, 1, ?3)
-       ON CONFLICT (user_id, day) DO UPDATE SET minutes = minutes + 1, last_tick = ?3 WHERE last_tick < ?3
-       RETURNING minutes`,
+       ON CONFLICT (user_id, day) DO UPDATE SET minutes = minutes + 1, last_tick = ?3 WHERE last_tick < ?3`,
     ).bind(id, day, tick)));
-    reached = done.some((r) => r.results[0]?.minutes === LEVEL_MINUTES[0]);
   }
 
-  // 현황판은 자주 고치지 않는다. 누가 오늘 잔디를 채웠을 때와, 공부한 사람이 있으면 10분마다.
+  // 현황판은 누가 들어오거나 나갔을 때와, 공부한 사람이 있으면 10분마다 고친다.
+  const moved = here.length !== before.results.length || before.results.some((r) => !here.includes(r.user_id));
   const recent = tick % 10 === 0
     && (await env.DB.prepare("SELECT 1 FROM study WHERE day = ?1 AND last_tick > ?2").bind(day, tick - 10).first());
-  if (reached || recent) await refreshBoard(env);
+  if (moved || recent) await refreshBoard(env, tick);
 }
 
 async function inStudyRoom(env, userId) {

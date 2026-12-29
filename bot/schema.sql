@@ -21,3 +21,7 @@ CREATE TABLE IF NOT EXISTS study (
 CREATE TABLE IF NOT EXISTS weeklies (
   week TEXT PRIMARY KEY  -- 결과를 올린 주의 월요일. 두 번 올리지 않는다.
 );
+CREATE TABLE IF NOT EXISTS goals (
+  user_id TEXT PRIMARY KEY,
+  minutes INTEGER NOT NULL  -- 하루 목표
+);

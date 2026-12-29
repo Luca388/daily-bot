@@ -17,7 +17,7 @@ export async function api(env, method, path, body) {
     body: body && JSON.stringify({ allowed_mentions: NO_PING, ...body }),
   });
   if (!res.ok) throw Object.assign(new Error(`Discord ${method} ${path}: ${res.status} ${await res.text()}`), { status: res.status });
-  return res.json();
+  return res.status === 204 ? null : res.json();
 }
 
 /** 하위 명령어까지 펼친 옵션 값. */

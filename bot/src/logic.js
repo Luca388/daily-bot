@@ -17,7 +17,7 @@ export function kst(now = Date.now()) {
 export const addDays = (day, n) =>
   new Date(Date.parse(day) + n * DAY_MS).toISOString().slice(0, 10);
 
-/** record: { minutes: 날짜별 공부한 분 Map } */
+/** record: { minutes: 날짜별 공부한 분 Map, goal?: 하루 목표(분) } */
 export const level = ({ minutes }, day) => LEVEL_MINUTES.filter((m) => (minutes.get(day) ?? 0) >= m).length;
 
 /** 공부한 날이 며칠째 이어지는지. 오늘 아직 안 했으면 어제까지로 센다. */
@@ -32,9 +32,10 @@ export function streak(record, today) {
 export const studyDays = (record, since, today) =>
   [...record.minutes.keys()].filter((day) => day >= since && day <= today && level(record, day)).length;
 
-export function strip(record, today, length = BOARD_DAYS) {
+/** from부터 step일씩 옮겨 가며 잔디를 한 줄로 잇는다. */
+export function strip(record, from, length, step) {
   let out = "";
-  for (let i = length - 1; i >= 0; i--) out += CELLS[level(record, addDays(today, -i))];
+  for (let i = 0; i < length; i++) out += CELLS[level(record, addDays(from, i * step))];
   return out;
 }
 
@@ -103,31 +104,38 @@ export function weekly(people, sunday) {
   const rows = people
     .map((p) => ({
       name: p.name,
-      strip: strip(p, sunday, 7),
+      strip: strip(p, monday, 7, 1),
       minutes: total(p, monday, sunday),
       days: studyDays(p, monday, sunday),
+      goals: p.goal && [...p.minutes].filter(([d, m]) => d >= monday && d <= sunday && m >= p.goal).length,
     }))
     .sort((a, b) => b.minutes - a.minutes || b.days - a.days);
   return {
     embeds: [{
       title: `지난주 결과 (${label(monday)} ~ ${label(sunday)})`,
-      description: fit(rows.map((r) => `**${escapeMd(r.name)}** ${duration(r.minutes)} · 공부한 날 ${r.days}일\n${r.strip}`)),
+      description: fit(rows.map((r) => `**${escapeMd(r.name)}** ${duration(r.minutes)} · 공부한 날 ${r.days}일${r.goals === undefined ? "" : ` · 목표 달성 ${r.goals}일`}\n${r.strip}`)),
       color: COLOR,
       footer: { text: "공부시간 많은 순 · 잔디는 월요일부터 일요일" },
     }],
   };
 }
 
-/** people: [{ name, ...record }], ddays: [{ name, day }] */
+/** 오늘 공부한 시간. 목표가 있으면 "1시간 / 3시간"처럼 보여준다. */
+function progress({ minutes, goal }, day) {
+  const studied = minutes.get(day) ?? 0;
+  return goal ? `${duration(studied)} / ${duration(goal)}${studied >= goal ? " ✅" : ""}` : duration(studied);
+}
+
+/** people: [{ name, studying?: 지금 공부 중인지, ...record }], ddays: [{ name, day }] */
 export function board(people, today, open = true, ddays = []) {
   const blocks = people.map((p) => {
-    const studied = p.minutes.get(today);
     const n = streak(p, today);
     const status = [
-      studied ? `${level(p, today) ? "✅ " : ""}${duration(studied)}` : open ? "아직" : "쉰 날",
+      open && p.studying && "🟢 공부 중",
+      p.minutes.get(today) || p.goal ? progress(p, today) : open ? "아직" : "쉰 날",
       n > 1 && `${n}일 연속`,
     ].filter(Boolean).join(" · ");
-    return `**${escapeMd(p.name)}** ${status}\n${strip(p, today)}`;
+    return `**${escapeMd(p.name)}** ${status}\n${strip(p, today, BOARD_DAYS, -1)}`;
   });
   return {
     embeds: [{
@@ -137,7 +145,7 @@ export function board(people, today, open = true, ddays = []) {
       fields: ddays.length
         ? [{ name: "디데이", value: ddays.slice(0, 10).map((d) => `**${ddayLabel(d.day, today)}** ${escapeMd(d.name)}`).join("\n") }]
         : [],
-      footer: { text: `최근 ${BOARD_DAYS}일 · 오른쪽 끝이 ${open ? "오늘" : label(today)}` },
+      footer: { text: `왼쪽 끝이 ${open ? "오늘" : label(today)} · 최근 ${BOARD_DAYS}일` },
     }],
     components: open
       ? [{ type: 1, components: [{ type: 2, style: 3, label: "참여 · 내 기록", custom_id: "join" }] }]
@@ -152,6 +160,7 @@ export function receipt(record, today, headline) {
     headline,
     `**${streak(record, today)}일 연속** · 이번 달 ${month}일 공부`,
     `공부시간 ${sums.join(" · ")}`,
+    record.goal ? `오늘 목표 ${progress(record, today)}` : "하루 목표는 `/목표`로 정할 수 있어요.",
     "",
     monthGrid(record, today),
   ].join("\n");
