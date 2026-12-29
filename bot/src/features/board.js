@@ -12,20 +12,20 @@ export const onCommand = {
   },
 };
 
-export const onButton = {
-  /** 처음 누르면 이때부터 공부시간을 재고, 그 뒤로는 내 기록을 보여준다. */
-  async join(it, env, ctx) {
-    const { day } = kst();
-    const id = it.member.user.id;
-    const known = await env.DB.prepare("SELECT 1 FROM members WHERE user_id = ?1").bind(id).first();
-    await env.DB.prepare(
-      "INSERT INTO members (user_id, name, joined) VALUES (?1, ?2, ?3) ON CONFLICT (user_id) DO UPDATE SET name = ?2",
-    ).bind(id, nameOf(it.member), day).run();
-    if (!known) ctx.waitUntil(refreshBoard(env));
-    const headline = known ? "내 기록" : "참여 완료! 이제 음성방 **공부중**에 들어가면 시간을 자동으로 재요.";
-    return say(receipt((await records(env, day, id)).get(id), day, headline));
-  },
-};
+export const onButton = { join: myRecord };
+
+/** 내 기록을 보여준다. 처음이면 이때부터 공부시간을 잰다. */
+export async function myRecord(it, env, ctx) {
+  const { day } = kst();
+  const id = it.member.user.id;
+  const known = await env.DB.prepare("SELECT 1 FROM members WHERE user_id = ?1").bind(id).first();
+  await env.DB.prepare(
+    "INSERT INTO members (user_id, name, joined) VALUES (?1, ?2, ?3) ON CONFLICT (user_id) DO UPDATE SET name = ?2",
+  ).bind(id, nameOf(it.member), day).run();
+  if (!known) ctx.waitUntil(refreshBoard(env));
+  const headline = known ? "내 기록" : `참여 완료! 이제 <#${env.STUDY_CHANNEL_ID}>에 들어가면 시간을 자동으로 재요.`;
+  return say(receipt((await records(env, day, id)).get(id), day, headline));
+}
 
 /** 날짜가 바뀌었으면 새 현황판을 올린다. */
 export async function onTick(env) {

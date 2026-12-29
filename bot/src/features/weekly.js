@@ -1,4 +1,4 @@
-// 월요일이 되면 지난주(월~일) 결과를 출석체크 채널에 한 번 올린다.
+// 월요일이 되면 지난주(월~일) 결과를 현황판 채널에 한 번 올린다.
 import { api } from "../discord.js";
 import { addDays, kst, periods, weekly } from "../logic.js";
 import { records } from "./board.js";

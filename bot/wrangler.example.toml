@@ -9,7 +9,7 @@ crons = ["* * * * *"]
 
 [vars]
 GUILD_ID = "여기에_서버_ID"
-CHANNEL_ID = "여기에_출석체크_채널_ID"
+CHANNEL_ID = "여기에_공부현황_채널_ID"
 STUDY_CHANNEL_ID = "여기에_공부중_음성방_ID"
 DISCORD_APP_ID = "여기에_APPLICATION_ID"
 DISCORD_PUBLIC_KEY = "여기에_PUBLIC_KEY"

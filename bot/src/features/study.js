@@ -1,7 +1,7 @@
 // 음성방 '공부중'에 있는 시간을 잰다. 1분마다 디스코드에 어느 방에 있는지 묻는다.
 import { api, COLOR, escapeMd, options, reply, say } from "../discord.js";
-import { duration, kst, LEVEL_MINUTES, periods, receipt, total } from "../logic.js";
-import { records, refreshBoard } from "./board.js";
+import { duration, kst, LEVEL_MINUTES, periods, total } from "../logic.js";
+import { myRecord, records, refreshBoard } from "./board.js";
 
 const MAX_PEOPLE = 40; // Cloudflare 무료 요금제는 한 번에 요청을 50개까지 보낸다
 
@@ -12,13 +12,7 @@ export const commands = [
 ];
 
 export const onCommand = {
-  async 내기록(it, env) {
-    const { day } = kst();
-    const id = it.member.user.id;
-    const me = (await records(env, day, id)).get(id);
-    if (!me) return say(`<#${env.CHANNEL_ID}>에서 \`참여 · 내 기록\`을 한 번 누르면 그때부터 기록돼요.`);
-    return say(receipt(me, day, "내 기록"));
-  },
+  내기록: myRecord,
   async 순위(it, env) {
     const { day } = kst();
     const 기간 = options(it).기간 ?? "이번 주";

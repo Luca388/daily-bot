@@ -1,4 +1,4 @@
-import { escapeMd, options, reply, say } from "../discord.js";
+import { escapeMd, options, say } from "../discord.js";
 import { ddayLabel, kst, parseDay } from "../logic.js";
 import { refreshBoard } from "./board.js";
 
@@ -26,7 +26,7 @@ export const onCommand = {
       if (day < today) return say("이미 지난 날짜예요.");
       await env.DB.prepare("INSERT INTO ddays (name, day) VALUES (?1, ?2) ON CONFLICT (name) DO UPDATE SET day = ?2").bind(이름, day).run();
       ctx.waitUntil(refreshBoard(env));
-      return reply({ content: `**${escapeMd(이름)}** ${ddayLabel(day, today)}` });
+      return say(`**${escapeMd(이름)}** ${ddayLabel(day, today)}. 현황판에 넣었어요.`);
     }
     if (sub === "삭제") {
       const { meta } = await env.DB.prepare("DELETE FROM ddays WHERE name = ?1").bind(이름).run();
