@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { duration, level, periods, total, kst, streak, monthGrid, board, ddayLabel, parseDay, weekly } from "../src/logic.js";
+import { duration, level, periods, total, kst, streak, monthGrid, board, ddayLabel, parseDay, receipt, sortBoard, weekly } from "../src/logic.js";
 
 const rec = (minutes = {}) => ({ minutes: new Map(Object.entries(minutes)) });
 
@@ -34,7 +34,10 @@ test("달력은 7칸씩이고 이번 달 날짜 수가 맞는다", () => {
   assert.equal([...g[0]][2], "🟩"); // 2026-12-01은 화요일
   assert.equal(monthGrid(rec(), "2026-02-28").split("\n").length, 4); // 일요일에 시작하는 28일
 });
-test("현황판은 공부 중, 많이 한 순서이고, 지난 판에는 버튼과 상태가 없다", () => {
+const inside = (b) => b.components[0].components;
+const texts = (list) => list.flatMap((c) => (c.content ? [c.content] : texts(c.components ?? [])));
+
+test("현황판은 공부 중, 많이 한 순서로 사진과 함께 보이고, 사진이 없으면 글자로 보인다", () => {
   const d = "2026-12-29";
   const people = [
     { name: "가", goal: 60, ...rec({ [d]: 60 }) },
@@ -43,27 +46,52 @@ test("현황판은 공부 중, 많이 한 순서이고, 지난 판에는 버튼�
     { name: "라", idle: true, studying: true, ...rec({ [d]: 20 }) },
     { name: "마_", studying: true, ...rec({ [d]: 90 }) },
   ];
-  const show = (open) => board(people, d, open).embeds[0].fields.map((f) => `${f.name}|${f.value}`);
-  assert.deepEqual(show(true), ["🔥 마\\_|1시간 30분", "🔥 나|1시간 10분", "⏸️ 라|20분\n화공·캠 꺼짐", "💤 가|1시간 ✅", "💤 다|아직", "\u200b|\u200b"]);
-  assert.deepEqual(show(false).slice(0, 5), ["마\\_|1시간 30분", "나|1시간 10분", "가|1시간 ✅", "라|20분", "다|쉰 날"]);
-  assert.equal(board(people, d).embeds[0].title, "12월 29일 · 2명 공부 중");
-  const closed = board(people, d, false);
-  assert.equal(closed.embeds[0].title, "12월 29일 공부");
-  assert.equal(closed.embeds[0].footer, undefined);
-  assert.equal(closed.components.length, 0);
-  assert.match(board([], d).embeds[0].description, /아직 아무도/);
+  const sorted = sortBoard(people, d);
+  assert.deepEqual(sorted.map((p) => p.name), ["마_", "나", "라", "가", "다"]);
+  assert.deepEqual(sortBoard(people, d, false).map((p) => p.name), ["마_", "나", "가", "라", "다"]);
+
+  for (const p of sorted.slice(0, 3)) p.picture = `${p.name}.png`;
+  const open = board(sorted, d);
+  assert.deepEqual(texts(inside(open)), [
+    "## 12월 29일 · 2명 공부 중",
+    "**마\\_**\n### 1시간 30분\n-# 🔥 공부 중",
+    "**나**\n### 1시간 10분\n-# 🔥 공부 중 · 목표 3시간 38%",
+    "**라**\n### 20분\n-# ⏸️ 화공·캠 꺼짐",
+    "💤 **가** 1시간 ✅\n-# 아직: 다",
+  ]);
+  assert.equal(inside(open).find((c) => c.type === 9).accessory.media.url, "attachment://마_.png");
+  assert.equal(inside(open).at(-1).type, 1);
+
+  const closed = inside(board(sorted, d, false));
+  assert.deepEqual(texts(closed).filter((t) => t.includes("나") || t.includes("다") || t.includes("##")).slice(0, 1), ["## 12월 29일 공부"]);
+  assert.ok(texts(closed).includes("**나**\n### 1시간 10분\n-# 목표 3시간 38%"));
+  assert.ok(texts(closed).includes("**가** 1시간 ✅\n-# 쉰 날: 다"));
+  assert.ok(!closed.some((c) => c.type === 1));
+  assert.match(texts(inside(board([], d)))[1], /아직 아무도/);
+});
+test("목표를 넘겨도 100%를 넘게 보이지 않는다", () => {
+  const d = "2026-12-29";
+  const show = (minutes) => {
+    const p = { name: "가", goal: 120, picture: "a.png", ...rec({ [d]: minutes }) };
+    return [texts(inside(board([p], d)))[1].split(" · ").at(-1), receipt(p, d, "").embeds[0].description.split("\n").at(-1)];
+  };
+  assert.deepEqual(show(119), ["목표 2시간 99%", "오늘 목표 1시간 59분 / 2시간"]);
+  assert.deepEqual(show(120), ["목표 2시간 ✅", "오늘 목표 2시간 ✅"]);
+  assert.deepEqual(show(300), ["목표 2시간 ✅", "오늘 목표 2시간 ✅"]);
 });
 test("사람이 많아도 디스코드 제한을 넘지 않는다", () => {
-  const ddays = Array.from({ length: 10 }, (_, i) => ({ name: "시험".repeat(20) + i, day: "2027-01-01" }));
-  for (const n of [1, 2, 24, 25, 26, 40, 300]) {
-    const people = Array.from({ length: n }, (_, i) => ({ name: "_".repeat(29) + i, idle: true, ...rec({ "2026-12-29": 605 }) }));
-    const { embeds } = board(people, "2026-12-29", true, ddays);
-    const shown = embeds.flatMap((e) => e.fields).filter((f) => f.inline && f.name !== "\u200b").length;
-    const size = embeds.reduce((sum, e) => sum + (e.title ?? "").length + (e.footer?.text ?? "").length + e.fields.reduce((t, f) => t + f.name.length + f.value.length, 0), 0);
-    assert.ok(size <= 6000 && embeds.length <= 10, `${n}명 ${size}자`);
-    assert.ok(embeds.every((e) => e.fields.length <= 25));
-    if (n <= 40) assert.equal(shown, n);
-    else assert.match(embeds.at(-1).footer.text, new RegExp(`외 ${n - shown}명`));
+  const d = "2026-12-29";
+  const count = (list) => list.reduce((n, c) => n + 1 + count(c.components ?? []) + (c.accessory ? 1 : 0), 0);
+  const ddays = Array.from({ length: 10 }, (_, i) => ({ name: "시험".repeat(25) + i, day: "2027-01-01" }));
+  for (const n of [1, 6, 7, 10, 11, 40, 300]) {
+    const people = Array.from({ length: n }, (_, i) => ({ name: "_".repeat(29) + i, idle: true, goal: 600, picture: i < 10 && "a.png", ...rec({ [d]: 605 }) }));
+    const b = board(people, d, true, ddays);
+    const all = texts(b.components);
+    assert.ok(count(b.components) <= 40, `${n}명 요소 ${count(b.components)}개`);
+    assert.ok(all.join("").length <= 4000, `${n}명 ${all.join("").length}자`);
+    const hidden = Number(all.join("\n").match(/외 (\d+)명/)?.[1] ?? 0);
+    assert.equal(all.join("\n").match(/10시간 5분/g).length + hidden, n);
+    if (n <= 30) assert.equal(hidden, 0);
   }
 });
 test("디데이 표시와 날짜 읽기", () => {

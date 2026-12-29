@@ -7,14 +7,22 @@ export const reply = (data) => Response.json({ type: 4, data: { allowed_mentions
 /** 명령을 쓴 사람에게만 보이는 답. */
 export const say = (content) => reply({ content, flags: 64 });
 
-export async function api(env, method, path, body) {
+/** files: 같이 올릴 [{ name, bytes }]. 본문에서 attachment://name으로 가리킨다. */
+export async function api(env, method, path, body, files) {
+  let send = body && JSON.stringify({ allowed_mentions: NO_PING, ...body, ...(files && { attachments: files.map((f, id) => ({ id, filename: f.name })) }) });
+  if (files) {
+    const form = new FormData();
+    form.append("payload_json", send);
+    files.forEach((f, i) => form.append(`files[${i}]`, new Blob([f.bytes], { type: "image/png" }), f.name));
+    send = form;
+  }
   const res = await fetch(API(env) + path, {
     method,
     headers: {
       authorization: `Bot ${env.DISCORD_BOT_TOKEN}`,
-      ...(body ? { "content-type": "application/json" } : {}),
+      ...(body && !files ? { "content-type": "application/json" } : {}),
     },
-    body: body && JSON.stringify({ allowed_mentions: NO_PING, ...body }),
+    body: send,
   });
   if (!res.ok) throw Object.assign(new Error(`Discord ${method} ${path}: ${res.status} ${await res.text()}`), { status: res.status });
   return res.status === 204 ? null : res.json();

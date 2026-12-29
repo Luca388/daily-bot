@@ -67,6 +67,8 @@ export function total({ minutes }, since, today) {
   return sum;
 }
 
+export const DAY_NAMES = [..."월화수목금토일"];
+
 export function periods(today) {
   const weekday = (new Date(today).getUTCDay() + 6) % 7; // 월요일이 0
   return { 오늘: today, "이번 주": addDays(today, -weekday), "이번 달": `${today.slice(0, 7)}-01` };
@@ -132,69 +134,101 @@ export function weekly(people, sunday, cells = CELLS) {
   };
 }
 
-/** 오늘 공부한 시간. 목표가 있으면 "1시간 / 3시간"처럼 보여준다. */
+/** 오늘 목표를 얼마나 했는지. 다 채우면 넘친 시간은 빼고 "3시간 ✅"처럼 보여준다. */
 function progress({ minutes, goal }, day) {
   const studied = minutes.get(day) ?? 0;
-  return goal ? `${duration(studied)} / ${duration(goal)}${studied >= goal ? " ✅" : ""}` : duration(studied);
+  return studied >= goal ? `${duration(goal)} ✅` : `${duration(studied)} / ${duration(goal)}`;
 }
 
-const PER_CARD = 24; // 임베드 하나에 필드는 25개까지. 3칸씩 맞추고 한 자리는 디데이에 쓴다.
-const MAX_CARDS = 5500; // 한 메시지의 임베드 글자 수는 다 합쳐서 6000자까지
+export const MAX_CARDS = 10; // 디스코드가 글 하나에 요소를 40개까지만 받는다. 한 사람이 3개를 쓴다.
+const MAX_BOARD_TEXT = 3900; // 글 전체의 글자 수는 4000자까지
+const text = (content) => ({ type: 10, content });
 
-/** 한 사람 칸. 필드를 inline으로 두면 디스코드가 한 줄에 3칸씩 놓는다. */
-function cell(p, today, open) {
-  const minutes = p.minutes.get(today) ?? 0;
-  const time = minutes ? `${duration(minutes)}${p.goal && minutes >= p.goal ? " ✅" : ""}` : open ? "아직" : "쉰 날";
-  const icon = !open ? "" : p.idle ? "⏸️ " : p.studying ? "🔥 " : "💤 ";
-  return { name: icon + escapeMd(p.name), value: open && p.idle ? `${time}\n화공·캠 꺼짐` : time, inline: true };
-}
+const done = ({ minutes }, today) => minutes.get(today) ?? 0;
+/** 2: 공부 중, 1: 방에 있지만 화면공유와 캠이 꺼짐, 0: 없음 */
+export const presence = (p) => (p.idle ? 1 : p.studying ? 2 : 0);
+/** 오늘 목표를 채운 퍼센트(0~100). 목표가 없으면 0. */
+export const percent = (p, today) => (p.goal ? Math.min(100, Math.floor((done(p, today) / p.goal) * 100)) : 0);
 
-/** 공부 중인 사람, 많이 한 사람 순서로 보여준다. people: [{ name, studying?: 지금 공부 중인지, idle?: 방에 있지만 화면공유와 캠이 꺼졌는지, ...record }], ddays: [{ name, day }] */
-export function board(people, today, open = true, ddays = []) {
-  const now = (p) => (!open ? 0 : p.idle ? 1 : p.studying ? 2 : 0);
-  const sorted = [...people].sort((a, b) => now(b) - now(a) || (b.minutes.get(today) ?? 0) - (a.minutes.get(today) ?? 0));
-  const busy = people.filter((p) => now(p) === 2).length;
-  const dday = ddays.slice(0, 10).map((d) => `**${ddayLabel(d.day, today)}** ${escapeMd(d.name)}`).join("\n");
+/** 공부 중인 사람, 많이 한 사람 순서. */
+export const sortBoard = (people, today, open = true) =>
+  [...people].sort((a, b) => (open ? presence(b) - presence(a) : 0) || done(b, today) - done(a, today));
 
-  const cells = [];
-  let room = MAX_CARDS - dday.length;
-  for (const p of sorted) {
-    const c = cell(p, today, open);
-    room -= c.name.length + c.value.length;
-    if (room < 0) break;
-    cells.push(c);
-  }
-  const hidden = people.length - cells.length;
-  if (cells.length > 3 && cells.length % 3 === 2) cells.push({ name: "\u200b", value: "\u200b", inline: true }); // 마지막 줄도 3칸으로 맞춘다.
+const STATE = ["💤 쉬는 중", "⏸️ 화공·캠 꺼짐", "🔥 공부 중"];
 
-  const embeds = [];
-  for (let i = 0; i === 0 || i < cells.length; i += PER_CARD) embeds.push({ color: COLOR, fields: cells.slice(i, i + PER_CARD) });
-  embeds[0].title = `${label(today)} ${busy ? `· ${busy}명 공부 중` : "공부"}`;
-  if (!people.length) embeds[0].description = "아직 아무도 없어요. 아래 버튼을 눌러 참여해 보세요.";
-  const last = embeds.at(-1);
-  if (dday) last.fields.push({ name: "디데이", value: dday });
-  const footer = [open && people.length && "🔥 공부 중 · 💤 쉬는 중", hidden && `외 ${hidden}명`].filter(Boolean).join(" · ");
-  if (footer) last.footer = { text: footer };
+/** 사진 옆에 한 사람을 크게 보여준다. */
+function card(p, today, open) {
+  const n = percent(p, today);
+  const small = [open && STATE[presence(p)], p.goal && `목표 ${duration(p.goal)} ${n === 100 ? "✅" : `${n}%`}`].filter(Boolean).join(" · ");
   return {
-    embeds,
-    components: open
-      ? [{ type: 1, components: [
-          { type: 2, style: 3, label: "참여 · 내 기록", custom_id: "join" },
-          { type: 2, style: 2, label: "방 만들기", custom_id: "room-new" },
-        ] }]
-      : [],
+    type: 9,
+    components: [text(`**${escapeMd(p.name)}**\n### ${duration(done(p, today))}${small && `\n-# ${small}`}`)],
+    accessory: { type: 11, media: { url: `attachment://${p.picture}` } },
   };
 }
 
-export function receipt(record, today, headline) {
-  const month = studyDays(record, `${today.slice(0, 7)}-01`, today);
-  const sums = Object.entries(periods(today)).map(([name, since]) => `${name} ${duration(total(record, since, today))}`);
-  return [
-    headline,
-    `**${streak(record, today)}일 연속** · 이번 달 ${month}일 공부`,
-    `공부시간 ${sums.join(" · ")}`,
-    record.goal ? `오늘 목표 ${progress(record, today)}` : "하루 목표는 `/목표`로 정할 수 있어요.",
-    "",
-    monthGrid(record, today),
-  ].join("\n");
+/** 사진이 없는 사람은 글자로만 보여준다. 넘치면 몇 명이 빠졌는지 적는다. */
+function rest(people, today, open, room) {
+  const studied = people.filter((p) => done(p, today) || (open && presence(p)));
+  const lines = studied.map((p) => `${open ? `${STATE[presence(p)].split(" ")[0]} ` : ""}**${escapeMd(p.name)}** ${duration(done(p, today))}${percent(p, today) === 100 ? " ✅" : ""}`);
+  const names = people.filter((p) => !studied.includes(p)).map((p) => escapeMd(p.name));
+  let out = "", shown = 0;
+  for (const piece of [...lines.map((l) => `${l}\n`), ...names.map((n, i) => (i ? `, ${n}` : `-# ${open ? "아직" : "쉰 날"}: ${n}`))]) {
+    if (out.length + piece.length > room - 20) return `${out} … 외 ${people.length - shown}명`;
+    out += piece;
+    shown++;
+  }
+  return out.trim();
+}
+
+/** people: sortBoard로 늘어놓은 [{ name, picture?: 붙인 사진 파일 이름, studying?: 지금 공부 중인지, idle?: 방에 있지만 화면공유와 캠이 꺼졌는지, ...record }], ddays: [{ name, day }] */
+export function board(people, today, open = true, ddays = []) {
+  const busy = people.filter((p) => open && presence(p) === 2).length;
+  const cards = people.filter((p) => p.picture).slice(0, MAX_CARDS).map((p) => card(p, today, open));
+  const others = people.filter((p) => !p.picture);
+  const top = text(`## ${label(today)} ${busy ? `· ${busy}명 공부 중` : "공부"}`);
+  const dday = ddays.length ? [text(ddays.slice(0, 10).map((d) => `**${ddayLabel(d.day, today)}** ${escapeMd(d.name)}`).join("\n"))] : [];
+  const used = [top, ...cards.flatMap((c) => c.components), ...dday].reduce((n, t) => n + t.content.length, 0);
+  const small = people.length ? rest(others, today, open, MAX_BOARD_TEXT - used) : "아직 아무도 없어요. 아래 버튼을 눌러 참여해 보세요.";
+  const line = cards.length <= 6 ? [{ type: 14 }] : []; // 사람이 적으면 사이에 줄을 긋는다.
+  return {
+    flags: 1 << 15, // 요소로 꾸민 글
+    components: [{
+      type: 17,
+      accent_color: COLOR,
+      components: [
+        top,
+        ...cards.flatMap((c) => [...line, c]),
+        ...(small ? [text(small)] : []),
+        ...dday,
+        ...(open ? [{ type: 1, components: [
+          { type: 2, style: 3, label: "참여 · 내 기록", custom_id: "join" },
+          { type: 2, style: 2, label: "방 만들기", custom_id: "room-new" },
+        ] }] : []),
+      ],
+    }],
+  };
+}
+
+/** 나만 보는 내 기록. chart가 있으면 그 이름으로 붙인 막대그래프를 같이 보여준다. */
+export function receipt(record, today, headline, chart) {
+  const sums = Object.entries(periods(today)).map(([name, since]) => `${name} **${duration(total(record, since, today))}**`);
+  return {
+    embeds: [
+      {
+        description: [
+          headline,
+          sums.join(" · "),
+          record.goal ? `오늘 목표 ${progress(record, today)}` : "하루 목표는 `/목표`로 정할 수 있어요.",
+        ].join("\n"),
+        color: COLOR,
+        ...(chart && { image: { url: `attachment://${chart}` } }),
+      },
+      {
+        title: `이번 달 ${studyDays(record, `${today.slice(0, 7)}-01`, today)}일 공부 · ${streak(record, today)}일 연속`,
+        description: monthGrid(record, today),
+        color: COLOR,
+      },
+    ],
+  };
 }

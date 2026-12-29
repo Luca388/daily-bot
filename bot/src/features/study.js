@@ -1,6 +1,7 @@
 // 공부용 음성방에서 화면공유나 캠을 켠 시간을 잰다. 1분마다 디스코드에 어느 방에 있는지 묻는다.
 import { api, COLOR, escapeMd, options, reply, say } from "../discord.js";
 import { duration, kst, periods, total } from "../logic.js";
+import { saveFace } from "./faces.js";
 import { join, myRecord, records, refreshBoard } from "./board.js";
 import { listRooms, sweepRooms } from "./rooms.js";
 
@@ -75,17 +76,19 @@ export async function onTick(env, now) {
   const recent = tick % 10 === 0
     && (await env.DB.prepare("SELECT 1 FROM study WHERE day = ?1 AND last_tick > ?2").bind(day, tick - 10).first());
   if (changed(wasHere, here) || changed(wasIdle, idle) || recent) await refreshBoard(env, tick);
+  // 한 번에 쓸 수 있는 시간이 짧아서, 판을 안 고친 분에 한 사람씩만 사진을 만든다.
+  else if (await saveFace(env, inRoom, tick)) await refreshBoard(env, tick);
 
   // 위치를 못 읽은 사람이 있으면 어느 방에 있을지 모르니 모든 방에 사람이 있는 것으로 본다.
   const unsure = at.some((p) => p.room === undefined);
   if (rooms.length) await sweepRooms(env, tick, rooms.filter((r) => unsure || at.some((p) => p.room === r.focus_id || p.room === r.rest_id)));
 }
 
-/** 지금 있는 음성방(room)과 화면공유나 캠을 켰는지(live). 음성방에 없으면 room이 null, 확인하지 못했으면 undefined. */
+/** 지금 있는 음성방(room), 화면공유나 캠을 켰는지(live), 프로필 사진 번호(avatar). 음성방에 없으면 room이 null, 확인하지 못했으면 undefined. */
 async function voiceState(env, userId) {
   try {
-    const { channel_id, self_stream, self_video } = await api(env, "GET", `/guilds/${env.GUILD_ID}/voice-states/${userId}`);
-    return { room: channel_id, live: Boolean(self_stream || self_video) };
+    const { channel_id, self_stream, self_video, member } = await api(env, "GET", `/guilds/${env.GUILD_ID}/voice-states/${userId}`);
+    return { room: channel_id, live: Boolean(self_stream || self_video), avatar: member?.user.avatar };
   } catch (e) {
     if (e.status === 404 || e.status === 403) return { room: null }; // 음성방에 없거나, 봇이 못 들어가는 비공개 방에 있다.
     console.error(e);

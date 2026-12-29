@@ -45,3 +45,8 @@ CREATE TABLE IF NOT EXISTS idle (
   user_id   TEXT PRIMARY KEY,
   last_tick INTEGER NOT NULL  -- 방에 있지만 화면공유와 캠이 꺼져 있던 마지막 때(분 단위)
 );
+CREATE TABLE IF NOT EXISTS faces (
+  user_id TEXT PRIMARY KEY,
+  avatar  TEXT,  -- 디스코드가 붙인 사진 번호. 바뀌면 새로 만든다. 기본 사진이면 빈 글자.
+  data    TEXT   -- src/face.js의 make가 만든 그림
+);

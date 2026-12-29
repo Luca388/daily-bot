@@ -1,5 +1,7 @@
 import { api, nameOf, say } from "../discord.js";
-import { addDays, board, kst, receipt } from "../logic.js";
+import { weekChart } from "../chart.js";
+import { paint } from "../face.js";
+import { addDays, board, kst, MAX_CARDS, percent, periods, presence, receipt, sortBoard } from "../logic.js";
 
 export const commands = [
   { name: "현황판", description: "오늘 공부 현황판을 새로 올려요", default_member_permissions: "32" },
@@ -15,14 +17,28 @@ export const onCommand = {
 export const onButton = { join: myRecord };
 
 /** 내 기록을 보여준다. 처음이면 이때부터 공부시간을 잰다. */
-export async function myRecord(it, env, ctx) {
-  const { day } = kst();
-  const id = it.member.user.id;
-  const known = await env.DB.prepare("SELECT 1 FROM members WHERE user_id = ?1").bind(id).first();
-  await join(env, it.member);
-  if (!known) ctx.waitUntil(refreshBoard(env));
-  const headline = known ? "내 기록" : `참여 완료! 이제 <#${env.STUDY_CHANNEL_ID}>에 들어가서 화면공유나 캠을 켜면 시간을 재요.`;
-  return say(receipt((await records(env, day, id)).get(id), day, headline));
+export function myRecord(it, env, ctx) {
+  // 그림을 붙이려면 답을 먼저 열어 두고 나중에 채워야 한다.
+  ctx.waitUntil(fillRecord(it, env));
+  return Response.json({ type: 5, data: { flags: 64 } });
+}
+
+async function fillRecord(it, env) {
+  const answer = (body, files) => api(env, "PATCH", `/webhooks/${env.DISCORD_APP_ID}/${it.token}/messages/@original`, body, files);
+  try {
+    const { day } = kst();
+    const id = it.member.user.id;
+    const known = await env.DB.prepare("SELECT 1 FROM members WHERE user_id = ?1").bind(id).first();
+    await join(env, it.member);
+    const headline = known ? "**내 기록**" : `**참여 완료!** 이제 <#${env.STUDY_CHANNEL_ID}>에 들어가서 화면공유나 캠을 켜면 시간을 재요.`;
+    const record = (await records(env, day, id)).get(id);
+    const chart = await weekChart(record, periods(day)["이번 주"], day).catch(console.error); // 그래프가 안 돼도 기록은 보여준다.
+    await answer(receipt(record, day, headline, chart && "week.png"), chart && [{ name: "week.png", bytes: chart }]);
+    if (!known) await refreshBoard(env);
+  } catch (e) {
+    console.error(e);
+    await answer({ content: "문제가 생겼어요. 잠시 뒤에 다시 해 주세요." }).catch(console.error);
+  }
 }
 
 /** 참여자로 넣는다. 이미 있으면 이름만 새로 고친다. */
@@ -42,7 +58,7 @@ export async function records(env, day, id = null, since = addDays(day, -365)) {
     env.DB.prepare("SELECT user_id, name, goals.minutes AS goal, idle.last_tick AS idleTick FROM members LEFT JOIN goals USING (user_id) LEFT JOIN idle USING (user_id) WHERE joined <= ?1 AND (?2 IS NULL OR user_id = ?2) ORDER BY joined, user_id").bind(day, id),
     env.DB.prepare("SELECT user_id, day, minutes, last_tick FROM study WHERE day >= ?1 AND day <= ?2 AND (?3 IS NULL OR user_id = ?3)").bind(since, day, id),
   ]);
-  const people = new Map(members.results.map((m) => [m.user_id, { name: m.name, goal: m.goal ?? undefined, idleTick: m.idleTick, minutes: new Map() }]));
+  const people = new Map(members.results.map((m) => [m.user_id, { id: m.user_id, name: m.name, goal: m.goal ?? undefined, idleTick: m.idleTick, minutes: new Map() }]));
   for (const r of study.results) {
     const p = people.get(r.user_id);
     if (!p) continue;
@@ -61,7 +77,9 @@ export async function refreshBoard(env, since) {
 
 async function redraw(env, messageId, day, open, since) {
   try {
-    await api(env, "PATCH", `/channels/${env.CHANNEL_ID}/messages/${messageId}`, await render(env, day, open, since));
+    const { body, files } = await render(env, day, open, since);
+    // 예전 모양(embeds)으로 올린 판도 고칠 수 있게 비운다.
+    await api(env, "PATCH", `/channels/${env.CHANNEL_ID}/messages/${messageId}`, { embeds: [], ...body }, files);
   } catch (e) {
     console.error(e); // 누가 지운 판이면 고칠 게 없다.
   }
@@ -70,7 +88,8 @@ async function redraw(env, messageId, day, open, since) {
 /** 새 현황판을 올린다. 전에 올린 판은 같은 날이면 지우고, 지난 날이면 버튼을 없앤다. */
 async function postBoard(env, day) {
   const last = await env.DB.prepare("SELECT day, message_id FROM boards ORDER BY day DESC LIMIT 1").first();
-  const msg = await api(env, "POST", `/channels/${env.CHANNEL_ID}/messages`, await render(env, day, true));
+  const { body, files } = await render(env, day, true);
+  const msg = await api(env, "POST", `/channels/${env.CHANNEL_ID}/messages`, body, files);
   await env.DB.prepare(
     "INSERT INTO boards (day, message_id) VALUES (?1, ?2) ON CONFLICT (day) DO UPDATE SET message_id = ?2",
   ).bind(day, msg.id).run();
@@ -80,7 +99,28 @@ async function postBoard(env, day) {
 }
 
 async function render(env, day, open, since = Math.floor(Date.now() / 60_000) - 1) {
-  const people = [...(await records(env, day, null, day)).values()].map((p) => ({ ...p, studying: p.lastTick >= since, idle: p.idleTick >= since }));
+  const all = [...(await records(env, day, null, day)).values()].map((p) => ({ ...p, studying: p.lastTick >= since, idle: p.idleTick >= since }));
+  const people = sortBoard(all, day, open);
+  const files = await pictures(env, people.filter((p) => p.minutes.get(day) || (open && presence(p))).slice(0, MAX_CARDS), day, open);
   const ddays = await env.DB.prepare("SELECT name, day FROM ddays WHERE day >= ?1 ORDER BY day LIMIT 10").bind(day).all();
-  return board(people, day, open, ddays.results);
+  return { body: board(people, day, open, ddays.results), files };
+}
+
+/** 저장해 둔 사진에 테두리를 둘러 people에 이름을 적고, 올릴 파일을 돌려준다. 사진이 없는 사람은 건너뛴다. */
+async function pictures(env, people, day, open) {
+  const files = [];
+  try {
+    const { results } = await env.DB.prepare("SELECT user_id, data FROM faces WHERE data IS NOT NULL AND user_id IN (SELECT value FROM json_each(?1))")
+      .bind(JSON.stringify(people.map((p) => p.id))).all();
+    const saved = new Map(results.map((r) => [r.user_id, r.data]));
+    for (const p of people) {
+      if (!saved.has(p.id)) continue;
+      const bytes = paint(saved.get(p.id), percent(p, day), !open || presence(p) === 2);
+      p.picture = `face${files.length}.png`;
+      files.push({ name: p.picture, bytes });
+    }
+  } catch (e) {
+    console.error(e); // 사진이 안 되면 글자로만 보여준다.
+  }
+  return files;
 }
