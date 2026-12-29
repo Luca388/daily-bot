@@ -1,0 +1,46 @@
+// 디스코드와 주고받는 공통 부분.
+const API = (env) => env.DISCORD_API || "https://discord.com/api/v10";
+const NO_PING = { parse: [] };
+export const COLOR = 0x2da44e;
+
+export const reply = (data) => Response.json({ type: 4, data: { allowed_mentions: NO_PING, ...data } });
+/** 명령을 쓴 사람에게만 보이는 답. */
+export const say = (content) => reply({ content, flags: 64 });
+
+export async function api(env, method, path, body) {
+  const res = await fetch(API(env) + path, {
+    method,
+    headers: {
+      authorization: `Bot ${env.DISCORD_BOT_TOKEN}`,
+      ...(body ? { "content-type": "application/json" } : {}),
+    },
+    body: body && JSON.stringify({ allowed_mentions: NO_PING, ...body }),
+  });
+  if (!res.ok) throw Object.assign(new Error(`Discord ${method} ${path}: ${res.status} ${await res.text()}`), { status: res.status });
+  return res.json();
+}
+
+/** 하위 명령어까지 펼친 옵션 값. */
+export function options(it) {
+  let list = it.data.options ?? [];
+  let sub;
+  if (list[0]?.type === 1) [sub, list] = [list[0].name, list[0].options ?? []];
+  return { sub, ...Object.fromEntries(list.map((o) => [o.name, o.value])) };
+}
+
+export const nameOf = ({ user, nick }) => nick || user.global_name || user.username;
+export const escapeMd = (s) => s.replace(/[\\*_~`|>#[\]()]/g, "\\$&");
+
+const hex = (s) => Uint8Array.from(s.match(/../g) ?? [], (b) => parseInt(b, 16));
+
+export async function verified(request, body, publicKey) {
+  const sig = request.headers.get("x-signature-ed25519");
+  const ts = request.headers.get("x-signature-timestamp");
+  if (!sig || !ts) return false;
+  try {
+    const key = await crypto.subtle.importKey("raw", hex(publicKey), "Ed25519", false, ["verify"]);
+    return await crypto.subtle.verify("Ed25519", key, hex(sig), new TextEncoder().encode(ts + body));
+  } catch {
+    return false;
+  }
+}

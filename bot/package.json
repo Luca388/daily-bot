@@ -1,0 +1,13 @@
+{
+  "name": "daily-log-bot",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "db:local": "wrangler d1 execute daily-log --local --file=schema.sql",
+    "db:remote": "wrangler d1 execute daily-log --remote --file=schema.sql",
+    "register": "node register.mjs",
+    "deploy": "wrangler deploy",
+    "test": "node --test test/*.test.mjs"
+  },
+  "devDependencies": { "wrangler": "^4.0.0" }
+}

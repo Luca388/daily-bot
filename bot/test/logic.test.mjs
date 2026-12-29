@@ -1,0 +1,53 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { duration, emptyRecord, level, periods, total, kst, streak, strip, monthGrid, board, ddayLabel, parseDay } from "../src/logic.js";
+
+const rec = (days = [], minutes = {}) => ({ days: new Set(days), minutes: new Map(Object.entries(minutes)) });
+
+test("날짜는 한국 시간 자정에 바뀐다", () => {
+  assert.deepEqual(kst(Date.parse("2026-12-29T14:59:00Z")), { day: "2026-12-29", time: "23:59" });
+  assert.deepEqual(kst(Date.parse("2026-12-29T15:00:00Z")), { day: "2026-12-30", time: "00:00" });
+});
+test("연속 출석은 해를 넘겨도 이어지고, 오늘 안 했다고 끊기지 않는다", () => {
+  const d = new Set(["2026-12-30", "2026-12-31", "2027-01-01"]);
+  assert.equal(streak(d, "2027-01-01"), 3);
+  assert.equal(streak(d, "2027-01-02"), 3);
+  assert.equal(streak(d, "2027-01-03"), 0);
+});
+test("잔디는 14칸이고 오른쪽 끝이 오늘이다", () => {
+  const s = [...strip(rec(["2026-12-29"]), "2026-12-29")];
+  assert.equal(s.length, 14);
+  assert.equal(s.at(-1), "🟩");
+  assert.equal(s.at(-2), "⬜");
+});
+test("달력은 7칸씩이고 이번 달 날짜 수가 맞는다", () => {
+  const g = monthGrid(rec(["2026-12-01"]), "2026-12-31").split("\n");
+  assert.ok(g.every((r) => [...r].length === 7));
+  assert.equal([...g.join("")].filter((c) => c === "🟩" || c === "⬜").length, 31);
+  assert.equal([...g[0]][2], "🟩"); // 2026-12-01은 화요일
+  assert.equal(monthGrid(rec(), "2026-02-28").split("\n").length, 4); // 일요일에 시작하는 28일
+});
+test("사람이 많아도 임베드 제한을 넘지 않는다", () => {
+  const people = Array.from({ length: 300 }, (_, i) => ({ name: `사람${i}`, ...emptyRecord() }));
+  assert.ok(board(people, "2026-12-29").embeds[0].description.length <= 4096);
+});
+test("디데이 표시와 날짜 읽기", () => {
+  assert.equal(ddayLabel("2027-01-01", "2026-12-29"), "D-3");
+  assert.equal(ddayLabel("2026-12-29", "2026-12-29"), "D-DAY");
+  assert.equal(parseDay("2027.3.4"), "2027-03-04");
+  assert.equal(parseDay("2027-02-30"), null);
+  assert.equal(parseDay("내일"), null);
+});
+test("공부시간만큼 진해지고, 결석한 날은 칠하지 않는다", () => {
+  const d = "2026-12-29";
+  for (const [m, want] of [[0, 1], [59, 1], [60, 2], [179, 2], [180, 3], [300, 4], [900, 4]])
+    assert.equal(level(rec([d], { [d]: m }), d), want, `${m}분`);
+  assert.equal(level(rec([], { [d]: 5 }), d), 0);
+});
+test("한 주는 월요일에 시작하고 기간별로 더한다", () => {
+  assert.equal(periods("2026-12-29")["이번 주"], "2026-12-28"); // 화요일
+  assert.equal(periods("2026-12-27")["이번 주"], "2026-12-21"); // 일요일
+  const r = rec([], { "2026-12-27": 30, "2026-12-28": 60, "2026-12-29": 5 });
+  assert.equal(total(r, "2026-12-28", "2026-12-29"), 65);
+  assert.deepEqual([0, 5, 60, 130].map(duration), ["0분", "5분", "1시간", "2시간 10분"]);
+});

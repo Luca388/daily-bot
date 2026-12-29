@@ -1,0 +1,69 @@
+# 데일리 로그 봇
+
+데일리 로그 디스코드 서버의 브리핑봇에 출석, 공부시간, 디데이 기능을 붙입니다. Cloudflare Workers에서 돌아가서 컴퓨터나 서버를 켜 둘 필요가 없습니다.
+
+매일 아침 브리핑은 지금처럼 Claude 예약 작업이 같은 봇 계정으로 올립니다. 이 코드와 따로 돌아서 서로 영향을 주지 않습니다.
+
+| 기능 | 하는 일 | 쓸 수 있는 사람 |
+|---|---|---|
+| 출석판 | 매일 밤 12시(한국 시간)에 `#출석체크`에 올라옴. `출석하기`를 누르면 본인에게만 기록과 잔디가 보임 | 모두 |
+| 공부시간 | 음성방 `공부중`에 있는 시간을 1분 단위로 잼. 10분을 채우면 출석도 됨 | 한 번이라도 출석한 사람 |
+| `/내기록` | 오늘, 이번 주, 이번 달 공부시간과 잔디 | 모두 |
+| `/순위` | 기간별 공부시간 순위 | 모두 |
+| `/디데이` | 시험이나 마감을 추가, 삭제, 목록. 출석판에 같이 보임 | 모두 |
+| `/이용방법` | 이용방법을 부른 사람에게만 보여줌 | 모두 |
+| `/글쓰기` | 봇 이름으로 글을 올림. 이용방법 양식이 들어 있음 | 서버 관리 권한 |
+| 봇 글 고치기 | `/글쓰기`로 쓴 글을 우클릭 → 앱에서 고침 | 서버 관리 권한 |
+| `/출석판` | 오늘 출석판을 다시 올림 | 서버 관리 권한 |
+
+잔디는 출석하면 칠해지고 1시간, 3시간, 5시간을 넘길 때마다 진해집니다.
+
+## 설치
+
+Node.js 22.2 이상과 Cloudflare 계정(무료)이 필요합니다.
+
+### 1. 설정 채우기
+
+`wrangler.example.toml`을 `wrangler.toml`로 복사하고 값을 채웁니다. 서버와 채널 ID는 디스코드 설정 → 고급 → 개발자 모드를 켠 뒤 우클릭 → ID 복사하기로, Application ID와 Public Key는 [개발자 페이지](https://discord.com/developers/applications)의 봇 **General Information**에서 볼 수 있습니다.
+
+`.dev.vars.example`을 `.dev.vars`로 복사하고 브리핑봇 토큰을 넣습니다. `wrangler.toml`과 `.dev.vars`는 깃에 올라가지 않습니다.
+
+토큰을 따로 적어 두지 않았다면 개발자 페이지의 **Bot** 메뉴에서 **Reset Token**으로 새로 받습니다. **이때 예전 토큰은 바로 못 쓰게 되므로, Claude 예약 작업이 쓰는 환경의 토큰도 새 것으로 바꿔야 아침 브리핑이 끊기지 않습니다.**
+
+### 2. Cloudflare에 올리기
+
+```sh
+npm install
+npx wrangler login                     # 브라우저가 열리면 로그인하고 허용
+npx wrangler d1 create daily-log       # 나온 database_id를 wrangler.toml에 넣기
+npm run db:remote                      # 표 만들기
+npm run register                       # 잔디 이모지와 명령어 등록
+npm run deploy                         # 끝나면 https://....workers.dev 주소가 나옴
+npx wrangler secret put DISCORD_BOT_TOKEN
+```
+
+`register`에서 `Missing Access`가 나오면 `https://discord.com/oauth2/authorize?client_id=APPLICATION_ID&permissions=0&scope=bot+applications.commands`의 `APPLICATION_ID`를 바꿔 연 주소로 서버에 다시 추가한 뒤 실행합니다. 원래 있던 봇은 그대로 있습니다.
+
+### 3. 연결하기
+
+개발자 페이지 **General Information**의 **Interactions Endpoint URL**에 `workers.dev` 주소를 넣고 저장합니다. 저장되면 연결된 것입니다.
+
+토큰을 넣고 1~2분 안에 첫 출석판이 자동으로 올라옵니다. `/글쓰기`에서 채널은 `#이용방법`, 양식은 `이용방법`을 골라 안내 글도 올립니다.
+
+## 바꾸고 싶을 때
+
+- 서버, 채널: `wrangler.toml`
+- 잔디가 진해지는 시간: `src/logic.js`의 `LEVEL_MINUTES`
+- 자동 출석이 되는 시간: `src/features/study.js`의 `ATTEND_MINUTES`
+- `/글쓰기` 양식: `src/templates.js`
+- 새 기능: `src/features/`에 파일을 만들고 `src/features/index.js` 목록에 추가
+
+고친 뒤에는 `npm test`와 `npm run deploy`, 명령어나 양식 목록이 바뀌었으면 `npm run register`도 실행합니다.
+
+## 한계
+
+- 음성방에 있는 시간을 잴 뿐이라 켜 두고 딴짓하는 것은 알 수 없습니다.
+- 공부시간은 최근에 가입한 40명까지 잽니다(Cloudflare 무료 요금제 제한).
+- 채팅 내용은 읽지 못합니다.
+
+오류는 `npx wrangler tail`로 봅니다.

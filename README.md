@@ -1,15 +1,20 @@
-# daily-briefing
+# daily-bot
+
+디스코드 서버에서 쓰는 봇입니다. 두 부분이 따로 돌아갑니다.
+- [`bot/`](bot/README.md): 출석, 공부시간, 디데이 (Cloudflare Workers)
+- `briefing.py`: 아침 뉴스 브리핑 (리눅스 서버 cron)
+
+아래는 브리핑 설명입니다.
 
 매일 아침 GeekNews, 국내 보안, 대회 소식을 모아 Gemini로 요약하고 디스코드로 보냅니다.
 리눅스 서버에서 cron으로 돌고, 파이썬 3.9 이상만 있으면 됩니다. 따로 설치할 패키지는 없습니다.
 
 ## 설치
 ```
-git clone https://github.com/Luca388/daily-briefing.git
-cd daily-briefing
+git clone https://github.com/Luca388/daily-bot.git
+cd daily-bot
 ./server.sh install
 ```
-비공개 저장소라 `git clone`에서 GitHub 로그인이 필요합니다.
 설치 중에 물어보는 것은 세 가지입니다. 값은 이 폴더의 `.env`에만 저장되고 깃에 올라가지 않습니다.
 - Gemini API 키: Google AI Studio의 API 키 화면
 - 디스코드 웹후크 URL: 채널 설정 > 연동 > 웹후크
