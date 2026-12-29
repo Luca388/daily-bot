@@ -14,8 +14,16 @@ test("디스코드 길이 제한과 이름 규칙을 지킨다", () => {
   };
   commands.forEach(check);
 });
-test("이용방법은 부른 사람에게만 보인다", async () => {
-  const { data } = await onCommand.이용방법({}, { CHANNEL_ID: "1" }).json();
-  assert.equal(data.flags, 64);
-  assert.match(data.embeds[0].description, /<#1>/);
+test("이용방법은 채널에 올린 글을 부른 사람에게만 보여준다", async (t) => {
+  const bot = (title, description) => ({ author: { id: "BOT" }, embeds: [{ title, description }] });
+  const guide = async (channels, messages) => {
+    t.mock.method(globalThis, "fetch", async (url) => Response.json(url.includes("/guilds/") ? channels : messages));
+    return (await (await onCommand.이용방법({}, { CHANNEL_ID: "1", GUILD_ID: "G", DISCORD_APP_ID: "BOT" })).json()).data;
+  };
+  const room = [{ id: "9", type: 0, name: "이용방법" }];
+  const found = await guide(room, [{ author: { id: "u" }, embeds: [] }, bot("공지", "x"), bot("데일리 로그 이용방법", "내가 고친 글")]);
+  assert.equal(found.flags, 64);
+  assert.equal(found.embeds[0].description, "내가 고친 글");
+  assert.match((await guide(room, [])).embeds[0].description, /<#1>/); // 글이 없으면 양식
+  assert.match((await guide([], [])).embeds[0].description, /<#1>/);
 });
