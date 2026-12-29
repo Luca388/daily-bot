@@ -2,6 +2,7 @@
 import { api, COLOR, escapeMd, options, reply, say } from "../discord.js";
 import { duration, kst, periods, total } from "../logic.js";
 import { join, myRecord, records, refreshBoard } from "./board.js";
+import { listRooms, sweepRooms } from "./rooms.js";
 
 const MAX_PEOPLE = 40; // Cloudflare 무료 요금제는 한 번에 요청을 50개까지 보낸다
 
@@ -48,7 +49,9 @@ export async function onTick(env, now) {
   const { day } = kst(now);
   const tick = Math.floor(now / 60_000);
   const { results } = await env.DB.prepare("SELECT user_id FROM members ORDER BY joined DESC LIMIT ?1").bind(MAX_PEOPLE).all();
-  const here = (await Promise.all(results.map(async ({ user_id }) => ((await inStudyRoom(env, user_id)) ? user_id : null)))).filter(Boolean);
+  const rooms = await listRooms(env).catch((e) => { console.error(e); return []; }); // 방을 못 읽어도 시간은 잰다.
+  const at = await Promise.all(results.map(async ({ user_id }) => ({ user_id, room: await voiceRoom(env, user_id) })));
+  const here = at.filter((p) => p.room === env.STUDY_CHANNEL_ID || rooms.some((r) => r.focus_id === p.room)).map((p) => p.user_id);
 
   const before = await env.DB.prepare("SELECT user_id FROM study WHERE day = ?1 AND last_tick = ?2").bind(day, tick - 1).all();
   if (here.length) {
@@ -63,14 +66,18 @@ export async function onTick(env, now) {
   const recent = tick % 10 === 0
     && (await env.DB.prepare("SELECT 1 FROM study WHERE day = ?1 AND last_tick > ?2").bind(day, tick - 10).first());
   if (moved || recent) await refreshBoard(env, tick);
+
+  // 위치를 못 읽은 사람이 있으면 어느 방에 있을지 모르니 모든 방에 사람이 있는 것으로 본다.
+  const unsure = at.some((p) => p.room === undefined);
+  if (rooms.length) await sweepRooms(env, tick, rooms.filter((r) => unsure || at.some((p) => p.room === r.focus_id || p.room === r.rest_id)));
 }
 
-async function inStudyRoom(env, userId) {
+/** 지금 있는 음성방 ID. 없으면 null, 확인하지 못했으면 undefined. */
+async function voiceRoom(env, userId) {
   try {
-    const state = await api(env, "GET", `/guilds/${env.GUILD_ID}/voice-states/${userId}`);
-    return state.channel_id === env.STUDY_CHANNEL_ID;
+    return (await api(env, "GET", `/guilds/${env.GUILD_ID}/voice-states/${userId}`)).channel_id;
   } catch (e) {
-    if (e.status !== 404) console.error(e); // 404는 음성방에 없다는 뜻이다.
-    return false;
+    if (e.status === 404 || e.status === 403) return null; // 음성방에 없거나, 봇이 못 들어가는 비공개 방에 있다.
+    console.error(e);
   }
 }

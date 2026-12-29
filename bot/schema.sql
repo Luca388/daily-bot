@@ -25,3 +25,12 @@ CREATE TABLE IF NOT EXISTS goals (
   user_id TEXT PRIMARY KEY,
   minutes INTEGER NOT NULL  -- 하루 목표
 );
+DROP TABLE IF EXISTS rooms;  -- 방 하나만 만들던 때의 표
+CREATE TABLE IF NOT EXISTS study_rooms (
+  focus_id    TEXT PRIMARY KEY,      -- 집중
+  rest_id     TEXT NOT NULL,         -- 휴식
+  category_id TEXT NOT NULL,
+  name        TEXT NOT NULL,
+  owner_id    TEXT NOT NULL UNIQUE,  -- 한 사람이 방 하나
+  seen_tick   INTEGER NOT NULL       -- 마지막으로 사람이 있던 때(분 단위)
+);

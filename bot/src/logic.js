@@ -148,7 +148,10 @@ export function board(people, today, open = true, ddays = []) {
       footer: { text: `왼쪽 끝이 ${open ? "오늘" : label(today)} · 최근 ${BOARD_DAYS}일` },
     }],
     components: open
-      ? [{ type: 1, components: [{ type: 2, style: 3, label: "참여 · 내 기록", custom_id: "join" }] }]
+      ? [{ type: 1, components: [
+          { type: 2, style: 3, label: "참여 · 내 기록", custom_id: "join" },
+          { type: 2, style: 2, label: "방 만들기", custom_id: "room-new" },
+        ] }]
       : [],
   };
 }
