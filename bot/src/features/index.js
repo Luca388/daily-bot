@@ -5,8 +5,9 @@ import * as study from "./study.js";
 import * as post from "./post.js";
 import * as dday from "./dday.js";
 import * as guide from "./guide.js";
+import * as weekly from "./weekly.js";
 
-const features = [attendance, study, post, dday, guide];
+const features = [attendance, study, post, dday, guide, weekly];
 
 export const commands = features.flatMap((f) => f.commands ?? []);
 export const onCommand = Object.assign({}, ...features.map((f) => f.onCommand));

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { duration, emptyRecord, level, periods, total, kst, streak, strip, monthGrid, board, ddayLabel, parseDay } from "../src/logic.js";
+import { duration, emptyRecord, level, periods, total, kst, streak, strip, monthGrid, board, ddayLabel, parseDay, weekly } from "../src/logic.js";
 
 const rec = (days = [], minutes = {}) => ({ days: new Set(days), minutes: new Map(Object.entries(minutes)) });
 
@@ -50,4 +50,18 @@ test("한 주는 월요일에 시작하고 기간별로 더한다", () => {
   const r = rec([], { "2026-12-27": 30, "2026-12-28": 60, "2026-12-29": 5 });
   assert.equal(total(r, "2026-12-28", "2026-12-29"), 65);
   assert.deepEqual([0, 5, 60, 130].map(duration), ["0분", "5분", "1시간", "2시간 10분"]);
+});
+test("주간 결과는 월~일만 세고 공부시간이 많은 순이다", () => {
+  const people = [
+    { name: "가", ...rec(["2026-12-27", "2026-12-28", "2027-01-03", "2027-01-04"], { "2026-12-27": 500, "2026-12-28": 30, "2027-01-04": 500 }) },
+    { name: "나", ...rec(["2027-01-01"], { "2027-01-01": 70 }) },
+    { name: "다", ...emptyRecord() },
+  ];
+  const { title, description } = weekly(people, "2027-01-03").embeds[0];
+  assert.equal(title, "지난주 결과 (12월 28일 ~ 1월 3일)");
+  assert.deepEqual(description.split("\n\n"), [
+    "**나** 공부 1시간 10분 · 출석 1일\n⬜⬜⬜⬜🟩⬜⬜",
+    "**가** 공부 30분 · 출석 2일\n🟩⬜⬜⬜⬜⬜🟩",
+    "**다** 공부 0분 · 출석 0일\n⬜⬜⬜⬜⬜⬜⬜",
+  ]);
 });

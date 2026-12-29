@@ -24,3 +24,6 @@ CREATE TABLE IF NOT EXISTS study (
   last_tick INTEGER NOT NULL,  -- 마지막으로 더한 때(분 단위). 같은 분을 두 번 더하지 않는다.
   PRIMARY KEY (user_id, day)
 );
+CREATE TABLE IF NOT EXISTS weeklies (
+  week TEXT PRIMARY KEY  -- 결과를 올린 주의 월요일. 두 번 올리지 않는다.
+);

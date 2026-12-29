@@ -88,6 +88,37 @@ export function parseDay(text) {
 
 const label = (day) => `${Number(day.slice(5, 7))}월 ${Number(day.slice(8, 10))}일`;
 
+/** 임베드 본문 제한(4096자)을 넘지 않게 잘라서 잇는다. */
+function fit(blocks) {
+  let out = "";
+  for (const block of blocks) {
+    if (out.length + block.length > 4000) { out += "…"; break; }
+    out += block + "\n\n";
+  }
+  return out.trim();
+}
+
+/** 일요일로 끝나는 한 주의 결과. 공부시간이 많은 사람부터. */
+export function weekly(people, sunday) {
+  const monday = addDays(sunday, -6);
+  const rows = people
+    .map((p) => ({
+      name: p.name,
+      strip: strip(p, sunday, 7),
+      minutes: total(p, monday, sunday),
+      attended: [...p.days].filter((d) => d >= monday && d <= sunday).length,
+    }))
+    .sort((a, b) => b.minutes - a.minutes || b.attended - a.attended);
+  return {
+    embeds: [{
+      title: `지난주 결과 (${label(monday)} ~ ${label(sunday)})`,
+      description: fit(rows.map((r) => `**${escapeMd(r.name)}** 공부 ${duration(r.minutes)} · 출석 ${r.attended}일\n${r.strip}`)),
+      color: COLOR,
+      footer: { text: "공부시간 많은 순 · 잔디는 월요일부터 일요일" },
+    }],
+  };
+}
+
 /** people: [{ name, time?: 오늘 출석 시각, ...record }], ddays: [{ name, day }] */
 export function board(people, today, open = true, ddays = []) {
   const blocks = people.map((p) => {
@@ -100,16 +131,10 @@ export function board(people, today, open = true, ddays = []) {
     ].filter(Boolean).join(" · ");
     return `**${escapeMd(p.name)}** ${status}\n${strip(p, today)}`;
   });
-  // 임베드 본문 제한(4096자)을 넘지 않게 자른다.
-  let description = "";
-  for (const block of blocks) {
-    if (description.length + block.length > 4000) { description += "…"; break; }
-    description += block + "\n\n";
-  }
   return {
     embeds: [{
       title: `${label(today)} 출석`,
-      description: description.trim() || "아직 아무도 없어요. 첫 번째로 눌러 보세요.",
+      description: fit(blocks) || "아직 아무도 없어요. 첫 번째로 눌러 보세요.",
       color: COLOR,
       fields: ddays.length
         ? [{ name: "디데이", value: ddays.slice(0, 10).map((d) => `**${ddayLabel(d.day, today)}** ${escapeMd(d.name)}`).join("\n") }]
