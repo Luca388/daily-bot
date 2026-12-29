@@ -6,6 +6,15 @@ import { join, myRecord, records, refreshBoard } from "./board.js";
 import { listRooms, sweepRooms } from "./rooms.js";
 
 const MAX_PEOPLE = 40; // Cloudflare 무료 요금제는 한 번에 요청을 50개까지 보낸다
+const TURNS = 5; // 그중 오래 안 온 사람을 돌아가며 확인하는 자리
+
+/** 이번 분에 확인할 사람. list는 최근에 공부한 순서다. 다 못 보면 끝의 몇 자리는 나머지 사람을 차례로 넣어, 돌아온 사람도 알아챈다. */
+export function pick(list, tick) {
+  if (list.length <= MAX_PEOPLE) return list;
+  const top = list.slice(0, MAX_PEOPLE - TURNS), rest = list.slice(MAX_PEOPLE - TURNS);
+  const from = (tick * TURNS) % rest.length;
+  return [...top, ...[...rest.slice(from), ...rest.slice(0, from)].slice(0, TURNS)];
+}
 
 const choices = Object.keys(periods("2026-01-01")).map((name) => ({ name, value: name }));
 export const commands = [
@@ -50,9 +59,16 @@ export const onCommand = {
 export async function onTick(env, now) {
   const { day } = kst(now);
   const tick = Math.floor(now / 60_000);
-  const { results } = await env.DB.prepare("SELECT user_id, name FROM members ORDER BY joined DESC LIMIT ?1").bind(MAX_PEOPLE).all();
+  // 최근에 공부했거나 방에 있었거나 참여한 순서. 사람마다 마지막 공부 기록 한 줄만 읽는다.
+  const { results } = await env.DB.prepare(
+    `SELECT members.user_id, name, faces.avatar AS face, faces.data IS NULL AS missing
+     FROM members LEFT JOIN faces ON faces.user_id = members.user_id LEFT JOIN idle ON idle.user_id = members.user_id
+     ORDER BY MAX(
+       COALESCE((SELECT last_tick FROM study WHERE study.user_id = members.user_id ORDER BY day DESC LIMIT 1), 0),
+       COALESCE(idle.last_tick, 0), unixepoch(joined) / 60) DESC, members.user_id`,
+  ).all();
   const rooms = await listRooms(env).catch((e) => { console.error(e); return []; }); // 방을 못 읽어도 시간은 잰다.
-  const at = await Promise.all(results.map(async ({ user_id, name }) => ({ user_id, name, ...(await voiceState(env, user_id)) })));
+  const at = await Promise.all(pick(results, tick).map(async (m) => ({ ...m, ...(await voiceState(env, m.user_id)) })));
   const inRoom = at.filter((p) => p.room && (p.room === env.STUDY_CHANNEL_ID || rooms.some((r) => r.focus_id === p.room)));
   const here = inRoom.filter((p) => p.live).map((p) => p.user_id);
   const idle = inRoom.filter((p) => !p.live).map((p) => p.user_id); // 화면공유와 캠이 꺼져 있어 시간을 재지 않는 사람

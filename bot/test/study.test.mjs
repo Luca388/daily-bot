@@ -75,3 +75,34 @@ test("음성방에 있는 사람이 닉네임을 바꾸면 이름과 현황판�
     assert.deepEqual([names(), patches.length], [["서버별명", "밖에있음"], 2]);
   } finally { globalThis.fetch = real; }
 });
+test("40명이 넘어도 공부하던 사람은 매분 확인하고, 오래 쉰 사람이 돌아오면 알아챈다", async () => {
+  const { db, env } = open();
+  const now = Date.parse("2026-12-30T03:01:00Z"), tick = now / 60_000;
+  const add = db.prepare("INSERT INTO members VALUES (?, ?, ?)");
+  add.run("1", "처음부터", "2026-01-01"); // 제일 먼저 참여했지만 방금까지 공부했다
+  add.run("2", "돌아옴", "2026-01-01"); // 오래전에 공부하고 쉬었다
+  for (let i = 0; i < 60; i++) add.run(`${100 + i}`, "가", "2026-12-20");
+  db.exec(`INSERT INTO study VALUES ('1', '2026-12-30', 5, ${tick - 1}), ('1', '2026-06-01', 5, 1), ('2', '2026-06-01', 5, 1)`);
+  const real = globalThis.fetch;
+  let asked = [];
+  globalThis.fetch = async (url) => {
+    const id = url.split("/").pop();
+    asked.push(id);
+    return ["1", "2"].includes(id) ? Response.json({ channel_id: "S", self_stream: true }) : Response.json({}, { status: 404 });
+  };
+  const minutes = (id) => db.prepare("SELECT minutes FROM study WHERE user_id = ? AND day = '2026-12-30'").get(id)?.minutes ?? 0;
+  try {
+    const seen = new Set();
+    for (let i = 0; i < 12; i++) {
+      asked = [];
+      await onTick(env, now + i * 60_000);
+      const people = asked.filter((id) => !id.includes(".png"));
+      assert.equal(people.length, 40);
+      assert.equal(new Set(people).size, 40);
+      people.forEach((id) => seen.add(id));
+    }
+    assert.equal(minutes("1"), 17);
+    assert.ok(minutes("2") >= 6, `돌아온 사람 ${minutes("2")}분`); // 나머지 27명을 5명씩 보므로 늦어도 6분째에 알아챈다
+    assert.equal(seen.size, 62);
+  } finally { globalThis.fetch = real; }
+});

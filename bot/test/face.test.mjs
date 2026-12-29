@@ -59,7 +59,6 @@ test("테두리는 12시부터 시계 방향으로 찬 만큼만 초록이고 �
 test("사진은 처음과 바뀌었을 때만 만들고, 못 받으면 다음에 다시 한다", async () => {
   const faces = new Map();
   const env = { DB: { prepare: (sql) => ({ bind: (id, v) => ({
-    all: async () => ({ results: JSON.parse(id).filter((u) => faces.has(u)).map((u) => ({ user_id: u, avatar: faces.get(u).avatar, missing: !faces.get(u).data })) }),
     run: async () => faces.set(id, { ...faces.get(id), [sql.startsWith("UPDATE") ? "data" : "avatar"]: v }),
   }) }) } };
   const real = globalThis.fetch;
@@ -67,7 +66,8 @@ test("사진은 처음과 바뀌었을 때만 만들고, 못 받으면 다음에
   let ok = false;
   globalThis.fetch = async (url) => { asked.push(url); return new Response(ok ? photo(128, 3) : "x", { status: ok ? 200 : 500 }); };
   try {
-    const me = [{ user_id: "410000000000000000", avatar: "aa" }];
+    const id = "410000000000000000";
+    const me = [{ user_id: id, avatar: "aa", get face() { return faces.get(id)?.avatar; }, get missing() { return !faces.get(id)?.data; } }];
     assert.equal(await saveFace(env, me, 1), false);
     ok = true;
     assert.equal(await saveFace(env, me, 1), true);
