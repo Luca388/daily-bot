@@ -38,7 +38,10 @@ cd daily-bot
 - 한국 시간 오전 9시가 지나고 처음 도는 실행이 카드 5장을 보냅니다. 하루에 한 번만 보내고, 실패하면 3시간 뒤 다시 시도합니다.
 - 유출 기사는 본문을, 공모전은 공고 내용을 읽어 Gemini에 넘기고, GeekNews·보안·공모전을 나눠서 요약합니다.
 - 링크와 날짜는 수집한 값을 코드가 넣고, Gemini는 항목 선택과 설명만 맡습니다.
+- 유출 사고와 사건을 다룬 GeekNews 글은 Google 뉴스에서 다시 찾아 처음 보도된 날과 보도 매체 수를 셉니다. 예전 사건은 새로 바뀐 것이 있을 때만 `(추가)`를 붙여 싣고, 없으면 뺍니다.
+- 설명에 자료에 없는 숫자가 있으면 한 번 고쳐 쓰게 하고, 그래도 남으면 그 문장을 뺍니다.
+- 같은 공모전의 마감이 사이트마다 다르면 이른 쪽을 쓰고 다르다고 적습니다.
 - Gemini가 실패하거나 한도를 넘으면 그 분야는 제목과 일정만 보냅니다. 호출은 하루 최대 10번입니다(`briefing.py`의 `MAX_GEMINI_CALLS_PER_DAY`).
 - 모델은 `gemini-4-neon`(유료), `gemini-helium`, Flash-Lite 순서로 씁니다. 먼저 써 볼 모델은 `.env`에 `GEMINI_MODEL=이름`을 넣어 바꿉니다.
 
-자료: GeekNews, 데일리시큐, 지디넷코리아, CISA KEV, KISA 보호나라, Google 뉴스, Codeforces, AtCoder, CTFtime, 링커리어, 위비티
+자료: GeekNews, 데일리시큐, 보안뉴스, 지디넷코리아, CISA KEV, KISA 보호나라, Google 뉴스, Codeforces, AtCoder, CTFtime, 링커리어, 위비티

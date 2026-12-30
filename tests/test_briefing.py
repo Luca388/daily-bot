@@ -131,6 +131,65 @@ class Limits(unittest.TestCase):
         self.assertEqual([len(m) for m in b.pack(embeds)], [1, 1, 1])
 
 
+class Checks(unittest.TestCase):
+    def setUp(self):
+        self.since = b.now() - b.timedelta(days=1)
+
+    def report(self, hours, source, title="A사 39만8천건 유출"):
+        return {"at": b.now() - b.timedelta(hours=hours), "source": source, "title": title}
+
+    def incident(self, hours=1):
+        return {"title": "A사 유출", "text": "", "source": "가", "published": (b.now() - b.timedelta(hours=hours)).isoformat()}
+
+    def test_same_number_in_other_notation(self):
+        source = "39만8천건, 8만3,858명, 1만 2천 명, 2,700만원, 24일"
+        self.assertEqual(b.unknown_numbers("398,000건과 83,858명, 1만 2,000명, 2700만 원이 24일에", source), [])
+        self.assertEqual(b.unknown_numbers("약 40만 건, 98.6%, 3명", source), ["40만", "98.6"])
+        self.assertEqual([n["value"] for n in b.numbers("1만 24일")], [10000, 24])
+
+    def test_first_report_and_outlets_are_counted_by_code(self):
+        item = self.incident()
+        p = b.checked(item, {"title": "t", "body": "b"}, {"same": [0, 1, 9]}, [self.report(3, "나"), self.report(2, "가")], self.since)
+        self.assertEqual(p["title"], "t")
+        self.assertIn("매체 2곳", item["note"])
+        item = self.incident()
+        b.checked(item, {"title": "t", "body": "b"}, {"same": []}, [self.report(3, "나")], self.since)
+        self.assertIn("단일 보도", item["note"])
+
+    def test_old_event_needs_a_change(self):
+        old = [self.report(24 * 16, "나")]
+        p = {"title": "t", "body": "b"}
+        self.assertIsNone(b.checked(self.incident(), p, {"same": [0], "change": ""}, old, self.since))
+        self.assertEqual(b.checked(self.incident(), p, {"same": [0], "change": "규모 확대", "title": "(추가) t"}, old, self.since)["title"], "(추가) t")
+        post = {"title": "글", "text": "", "published": b.now().isoformat()}
+        self.assertEqual(b.checked(post, p, {"same": [0]}, [self.report(40, "나")], self.since)["title"], "t")
+
+    def test_failed_search_is_not_called_a_single_report(self):
+        post = {"id": "s0", "title": "A사 유출", "body": "b", "query": "A사 유출"}
+        chosen, failed = {"incidents": [({**self.incident(), "note": "가 · 보도 12/30"}, dict(post))], "geeknews": []}, []
+        with mock.patch.object(b, "news_items", side_effect=lambda q: (_ for _ in ()).throw(failure(429))) as search, \
+                mock.patch.object(b.time, "sleep"):
+            b.check_events(chosen, self.since, empty_state(), lambda *a: self.fail("확인할 것이 없다"), failed)
+        self.assertEqual((search.call_count, failed, chosen["incidents"][0][0]["note"]), (2, ["뉴스 검색 1건"], "가 · 보도 12/30"))
+
+    def test_unknown_number_is_fixed_or_removed(self):
+        item = {"title": "A사 유출", "text": "피해는 5,203명"}
+        for answer, body in (({"posts": [{"id": "0", "title": "제목", "body": "피해는 5,203명입니다."}]}, "피해는 5,203명입니다."), ({}, "조심하세요.")):
+            p = {"title": "제목", "body": "피해는 9,999명입니다. 조심하세요."}
+            b.fix_numbers({"incidents": [(item, p)]}, lambda *a: answer)
+            self.assertEqual(p["body"], body)
+
+    def test_same_contest_uses_the_earlier_deadline(self):
+        ts = int(b.datetime(2027, 1, 4, 23, 59, tzinfo=b.KST).timestamp())
+        found = b.merge_contests([{"key": "la1", "title": "[데이콘] 월간 해커톤 휴먼루프 참가자 모집", "ts": ts},
+                                  {"key": "we1", "title": "월간 해커톤 휴먼루프", "ts": ts - 86400}, {"key": "we2", "title": "다른 앱 개발 챌린지", "ts": ts}])
+        self.assertEqual([c["key"] for c in found], ["la1", "we2"])
+        item = {**found[0], "due": ts, "exact": False}
+        b.compare_deadlines(item)
+        self.assertEqual(item["due"], ts - 86400)
+        self.assertIn("링커리어에는 1/4(월) 마감", item["differs"])
+
+
 class Parsers(unittest.TestCase):
     def test_wevity_keeps_open_contests_only(self):
         row = '<div class="tit"><a href="?ix=%s">%s <span>SPECIAL</span></a></div><div class="day">\n %s <span>x</span></div>'
