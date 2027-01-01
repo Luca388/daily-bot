@@ -122,7 +122,8 @@ export function weekly(people, sunday, cells = CELLS) {
       goals: p.goal && [...p.minutes].filter(([d, m]) => d >= monday && d <= sunday && m >= p.goal).length,
     }))
     .sort((a, b) => b.minutes - a.minutes || b.days - a.days)
-    .map((r) => ({ ...r, text: `**${escapeMd(r.name)}** ${duration(r.minutes)}${change(r.minutes, r.before)} · 공부한 날 ${r.days}일${r.goals === undefined ? "" : ` · 목표 달성 ${r.goals}일`}` }));
+    // 시간이 같으면 같은 순위이고, 쉰 사람은 순위가 없다.
+    .map((r, _, all) => ({ ...r, text: `**${r.minutes ? `${1 + all.filter((o) => o.minutes > r.minutes).length}위 ` : ""}${escapeMd(r.name)}** ${duration(r.minutes)}${change(r.minutes, r.before)} · 공부한 날 ${r.days}일${r.goals === undefined ? "" : ` · 목표 달성 ${r.goals}일`}` }));
   const full = rows.map((r) => `${r.text}\n${r.strip}`).join("\n\n");
   return {
     embeds: [{
