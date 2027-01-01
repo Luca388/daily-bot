@@ -16,8 +16,7 @@ export async function onTick(env, now) {
     const rows = ranking([...(await records(env, sunday, addDays(sunday, -13))).values()], sunday);
     const top = rows.filter((r) => r.rank).slice(0, MAX_CARDS);
     if (!top.length) return; // 아무도 공부하지 않은 주는 올리지 않는다.
-    // 막대는 5위까지만 그린다. 더 그리면 무료 한도(한 번에 CPU 10ms)를 넘길 수 있다.
-    const chart = await rankChart(top.slice(0, 5).map((r) => ({ rank: r.rank, minutes: r.sum }))).catch(console.error);
+    const chart = await rankChart(top).catch(console.error);
     const files = await pictures(env, top, (r) => [r.rank === 1 ? 100 : 0, true]); // 1위만 초록 테두리
     if (chart) files.push({ name: "rank.png", bytes: chart });
     await api(env, "POST", `/channels/${env.CHANNEL_ID}/messages`, weekly(rows, sunday, chart && "rank.png"), files);

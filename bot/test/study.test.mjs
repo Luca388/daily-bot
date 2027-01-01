@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { records } from "../src/features/board.js";
-import { onCommand, onTick } from "../src/features/study.js";
+import { onButton, onCommand, onTick } from "../src/features/study.js";
 import { onTick as postWeekly } from "../src/features/weekly.js";
 import { addDays, kst } from "../src/logic.js";
 
@@ -44,8 +44,21 @@ test("기록은 달라고 한 사람과 날짜만 읽고, 순위는 고른 기�
   const read = async (...args) => [...(await records(env, day, ...args)).values()].map((p) => [p.name, p.minutes.size]);
   assert.deepEqual(await read(day), [["가", 1], ["나", 1]]);
   assert.deepEqual(await read(addDays(day, -365), "1"), [["가", 2]]);
-  const res = await onCommand.순위({ data: { options: [{ name: "기간", value: "이번 달" }] } }, env);
-  assert.equal((await res.json()).data.embeds[0].description, "1. **나** 50분\n2. **가** 30분");
+  const real = globalThis.fetch;
+  const sent = [];
+  globalThis.fetch = async (url, { body }) => { sent.push(JSON.parse(body.get?.("payload_json") ?? body)); return Response.json({}); };
+  const it = { token: "t", member: { user: { id: "1" } }, data: { options: [{ name: "기간", value: "이번 달" }] } };
+  let work;
+  const ctx = { waitUntil: (p) => { work = p; } };
+  try {
+    assert.deepEqual(await (await onCommand.순위(it, env, ctx)).json(), { type: 5, data: { flags: 64 } }); // 친 사람에게만 보인다
+    await work;
+    assert.deepEqual(await (await onButton.rank(it, env, ctx, "오늘")).json(), { type: 6 }); // 버튼은 보던 글을 고친다
+    await work;
+  } finally { globalThis.fetch = real; }
+  assert.deepEqual(sent.map((b) => b.embeds[0].title), ["이번 달 공부시간", "오늘 공부시간"]);
+  assert.equal(sent[0].embeds[1].description, "🥇 **나** 50분\n🥈 **가** 30분 ← 나\n\n**지금 2위예요. 1위까지 20분 남았어요 🔥**");
+  assert.equal(sent[0].attachments[0].filename, "rank.png");
 });
 test("음성방에 있는 사람이 닉네임을 바꾸면 이름과 현황판이 바뀌고, 그대로면 아무것도 안 한다", async () => {
   const { db, env } = open();

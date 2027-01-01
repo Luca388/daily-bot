@@ -97,17 +97,18 @@ export async function weekChart({ minutes, goal }, monday, today) {
 const ROW = 64, THICK = 36; // 순위 그래프에서 한 사람이 차지하는 높이와 막대 두께
 const BAR_LEFT = 110, BAR_MAX = 550;
 
-/** 순위대로 한 사람에 막대 하나. rows: [{ rank, minutes }]. 견줄 사람이 없으면 null. */
-export async function rankChart(rows) {
+/** 순위대로 한 사람에 막대 하나. people: [{ rank, sum: 공부한 분 }]. 견줄 사람이 없으면 null. */
+export async function rankChart(people) {
+  const rows = people.slice(0, 5); // 더 그리면 무료 한도(한 번에 CPU 10ms)를 넘길 수 있다.
   if (rows.length < 2) return null;
   const { fill, write, width, png } = canvas(ROW * rows.length + 28);
-  rows.forEach(({ rank, minutes }, i) => {
+  rows.forEach(({ rank, sum }, i) => {
     const y = 14 + ROW * i + (ROW - THICK) / 2;
-    const long = Math.max(ROUND, Math.round((minutes / rows[0].minutes) * BAR_MAX));
+    const long = Math.max(ROUND, Math.round((sum / rows[0].sum) * BAR_MAX));
     for (let r = 0; r < THICK; r++) fill(BAR_LEFT, y + r, long - corner(Math.min(r, THICK - 1 - r)), 1, NOW); // 오른쪽 끝만 둥글다.
     const name = [...String(rank), "위"];
     write(name, BAR_LEFT - 16 - width(name), y, rank > 1);
-    write([...clock(minutes)], BAR_LEFT + long + 14, y);
+    write([...clock(sum)], BAR_LEFT + long + 14, y);
   });
   return png();
 }

@@ -177,19 +177,22 @@ export function board(people, today, open = true, ddays = []) {
   };
 }
 
-/** 일요일로 끝나는 한 주의 순위. 공부시간이 많은 사람부터이고, 같으면 같은 순위다. 쉰 사람은 rank가 없다. */
+/** 공부한 시간(sum)이 많은 사람부터 늘어놓고 순위(rank)를 매긴다. 같으면 같은 순위이고, 쉰 사람은 rank가 없다. */
+export function rankBySum(rows) {
+  return [...rows].sort((a, b) => b.sum - a.sum)
+    .map((r) => ({ ...r, rank: r.sum ? 1 + rows.filter((o) => o.sum > r.sum).length : undefined }));
+}
+
+/** 일요일로 끝나는 한 주의 순위. */
 export function ranking(people, sunday) {
   const monday = addDays(sunday, -6);
-  const rows = people
-    .map((p) => ({
-      ...p,
-      sum: total(p, monday, sunday),
-      before: total(p, addDays(monday, -7), addDays(monday, -1)),
-      days: studyDays(p, monday, sunday),
-      goals: p.goal && [...p.minutes].filter(([d, m]) => d >= monday && d <= sunday && m >= p.goal).length,
-    }))
-    .sort((a, b) => b.sum - a.sum);
-  return rows.map((r) => ({ ...r, rank: r.sum ? 1 + rows.filter((o) => o.sum > r.sum).length : undefined }));
+  return rankBySum(people.map((p) => ({
+    ...p,
+    sum: total(p, monday, sunday),
+    before: total(p, addDays(monday, -7), addDays(monday, -1)),
+    days: studyDays(p, monday, sunday),
+    goals: p.goal && [...p.minutes].filter(([d, m]) => d >= monday && d <= sunday && m >= p.goal).length,
+  })));
 }
 
 const MEDALS = ["", "🥇 ", "🥈 ", "🥉 "];
@@ -247,6 +250,37 @@ export function weekly(rows, sunday, chart) {
         awards,
       ],
     }],
+  };
+}
+
+/** 내 순위와 바로 앞(1위면 바로 뒤) 사람과의 차이. */
+function position(rows, me) {
+  if (!me) return "아직 기록이 없어요. 지금 시작하면 바로 순위에 들어가요 🔥";
+  const now = `지금 ${rows.some((r) => r !== me && r.rank === me.rank) ? "공동 " : ""}${me.rank}위예요`;
+  const ahead = rows.findLast((r) => r.sum > me.sum);
+  if (ahead) return `${now}. ${ahead.rank}위까지 ${duration(ahead.sum - me.sum)} 남았어요 🔥`;
+  const behind = rows.find((r) => r.sum < me.sum);
+  return behind ? `${now}. ${behind.rank}위와 ${duration(me.sum - behind.sum)} 차이예요 🔥` : `${now} 🔥`;
+}
+
+const MAX_RANKS = 20;
+
+/** 나만 보는 순위. rows: rankBySum의 결과에서 쉰 사람을 뺀 것, id: 보는 사람, chart: 붙인 그래프 파일 이름 */
+export function standing(rows, id, period, chart) {
+  const me = rows.find((r) => r.id === id);
+  const line = (r) => `${MEDALS[r.rank] ?? `${r.rank}위 `}**${escapeMd(r.name)}** ${duration(r.sum)}${r === me ? " ← 나" : ""}`;
+  const list = rows.slice(0, MAX_RANKS).map(line);
+  if (rows.indexOf(me) >= MAX_RANKS) list.push("…", line(me)); // 내가 아래에 있어도 보인다.
+  const title = `${period} 공부시간`;
+  const description = rows.length ? `${list.join("\n")}\n\n**${position(rows, me)}**` : "아직 공부한 사람이 없어요. 지금 시작하면 1위예요 🔥";
+  return {
+    content: "", // 앞서 실패했다는 말이 남아 있으면 지운다.
+    attachments: [], // 기간을 바꿨을 때 앞의 그래프를 지운다. 새 그래프가 있으면 그것으로 바뀐다.
+    embeds: chart
+      ? [{ title, image: { url: `attachment://${chart}` }, color: COLOR }, { description, color: COLOR }]
+      : [{ title, description, color: COLOR }],
+    components: [{ type: 1, components: Object.keys(periods("2026-01-01")).map((name) =>
+      ({ type: 2, style: name === period ? 3 : 2, label: name, custom_id: `rank:${name}`, disabled: name === period })) }],
   };
 }
 

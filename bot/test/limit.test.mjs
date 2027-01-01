@@ -47,8 +47,8 @@ test("서명된 요청이 한도를 넘으면 안내하고, 쓰던 글을 보내
     const headers = { "x-signature-ed25519": hex(sig), "x-signature-timestamp": "1" };
     return (await (await worker.fetch(new Request("https://x", { method: "POST", body, headers }), env, {})).json()).data.content;
   };
-  const command = { type: 2, data: { name: "순위" } };
-  assert.match(await send(command), /기록이 없어요/);
+  const command = { type: 2, data: { name: "디데이", options: [{ type: 1, name: "목록" }] } };
+  assert.match(await send(command), /디데이가 없어요/);
   env.DB.db.prepare("UPDATE usage SET count = ?").run(PER_HOUR);
   assert.match(await send(command), /너무 많이/);
   assert.match(await send({ type: 5, data: { custom_id: "없는창" } }), /모르는 요청/);

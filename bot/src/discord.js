@@ -7,6 +7,16 @@ export const reply = (data) => Response.json({ type: 4, data: { allowed_mentions
 /** 명령을 쓴 사람에게만 보이는 답. */
 export const say = (content) => reply({ content, flags: 64 });
 
+/** 그림을 붙이거나 오래 걸리는 답. 먼저 열어 두고 run(answer)에서 채운다. 누른 글을 고치려면 update를 켠다. 아니면 쓴 사람에게만 보이는 새 답이 된다. */
+export function later(it, env, ctx, run, update) {
+  const answer = (body, files) => api(env, "PATCH", `/webhooks/${env.DISCORD_APP_ID}/${it.token}/messages/@original`, body, files);
+  ctx.waitUntil(run(answer).catch((e) => {
+    console.error(e);
+    return answer({ content: "문제가 생겼어요. 잠시 뒤에 다시 해 주세요." }).catch(console.error);
+  }));
+  return Response.json(update ? { type: 6 } : { type: 5, data: { flags: 64 } });
+}
+
 /** files: 같이 올릴 [{ name, bytes }]. 본문에서 attachment://name으로 가리킨다. */
 export async function api(env, method, path, body, files) {
   let send = body && JSON.stringify({ allowed_mentions: NO_PING, ...body, ...(files && { attachments: files.map((f, id) => ({ id, filename: f.name })) }) });

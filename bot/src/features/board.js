@@ -1,4 +1,4 @@
-import { api, nameOf, say } from "../discord.js";
+import { api, later, nameOf, say } from "../discord.js";
 import { weekChart } from "../chart.js";
 import { paint } from "../face.js";
 import { addDays, board, kst, MAX_CARDS, percent, periods, presence, receipt, sortBoard } from "../logic.js";
@@ -18,14 +18,7 @@ export const onButton = { join: myRecord };
 
 /** 내 기록을 보여준다. 처음이면 이때부터 공부시간을 잰다. */
 export function myRecord(it, env, ctx) {
-  // 그림을 붙이려면 답을 먼저 열어 두고 나중에 채워야 한다.
-  ctx.waitUntil(fillRecord(it, env));
-  return Response.json({ type: 5, data: { flags: 64 } });
-}
-
-async function fillRecord(it, env) {
-  const answer = (body, files) => api(env, "PATCH", `/webhooks/${env.DISCORD_APP_ID}/${it.token}/messages/@original`, body, files);
-  try {
+  return later(it, env, ctx, async (answer) => {
     const { day } = kst();
     const id = it.member.user.id;
     const known = await env.DB.prepare("SELECT 1 FROM members WHERE user_id = ?1").bind(id).first();
@@ -35,10 +28,7 @@ async function fillRecord(it, env) {
     const chart = await weekChart(record, periods(day)["이번 주"], day).catch(console.error); // 그래프가 안 돼도 기록은 보여준다.
     await answer(receipt(record, day, headline, chart && "week.png"), chart && [{ name: "week.png", bytes: chart }]);
     if (!known) await refreshBoard(env);
-  } catch (e) {
-    console.error(e);
-    await answer({ content: "문제가 생겼어요. 잠시 뒤에 다시 해 주세요." }).catch(console.error);
-  }
+  });
 }
 
 /** 참여자로 넣는다. 이미 있으면 이름만 새로 고친다. */

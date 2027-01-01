@@ -29,12 +29,12 @@ test("목표가 있으면 선을 긋고, 두 주 모두 기록이 없으면 그�
   assert.equal(await weekChart({ minutes: new Map(), goal: 60 }, "2026-12-28", "2026-12-30"), null);
 });
 test("순위 막대 길이가 공부시간에 비례하고, 견줄 사람이 없으면 그리지 않는다", async () => {
-  const img = await decode(await rankChart([{ rank: 1, minutes: 1000 }, { rank: 2, minutes: 500 }, { rank: 3, minutes: 1 }]));
+  const img = await decode(await rankChart([{ rank: 1, sum: 1000 }, { rank: 2, sum: 500 }, { rank: 3, sum: 1 }]));
   const long = (i) => { // i번째 줄 가운데의 초록 칸 수
     let n = 0;
     for (let x = 0, y = 14 + 64 * i + 32; x < img.width; x++) if (img.rgb.subarray((y * img.width + x) * 3, (y * img.width + x) * 3 + 3).join() === GREEN) n++;
     return n;
   };
   assert.deepEqual([img.height, long(0), long(1), long(2)], [220, 550, 275, 6]);
-  assert.equal(await rankChart([{ rank: 1, minutes: 10 }]), null);
+  assert.equal(await rankChart([{ rank: 1, sum: 10 }]), null);
 });

@@ -1,6 +1,7 @@
 // 공부용 음성방에서 화면공유나 캠을 켠 시간을 잰다. 1분마다 디스코드에 어느 방에 있는지 묻는다.
-import { api, COLOR, escapeMd, nameOf, options, reply, say } from "../discord.js";
-import { duration, kst, periods, total } from "../logic.js";
+import { rankChart } from "../chart.js";
+import { api, later, nameOf, options, say } from "../discord.js";
+import { duration, kst, periods, rankBySum, standing, total } from "../logic.js";
 import { saveFace } from "./faces.js";
 import { join, myRecord, records, refreshBoard } from "./board.js";
 import { listRooms, sweepRooms } from "./rooms.js";
@@ -36,26 +37,20 @@ export const onCommand = {
     ctx.waitUntil(refreshBoard(env));
     return say(minutes ? `하루 목표를 ${duration(minutes)}으로 정했어요. 채우면 현황판에 ✅가 붙어요.` : "목표를 지웠어요.");
   },
-  async 순위(it, env) {
-    const { day } = kst();
-    const 기간 = options(it).기간 ?? "이번 주";
-    const since = periods(day)[기간];
-    const rows = [...(await records(env, day, since)).values()]
-      .map((p) => ({ name: p.name, sum: total(p, since, day) }))
-      .filter((r) => r.sum > 0)
-      .sort((a, b) => b.sum - a.sum)
-      .slice(0, 20);
-    if (!rows.length) return say("아직 공부한 기록이 없어요.");
-    return reply({
-      flags: 64, // 친 사람에게만 보인다.
-      embeds: [{
-        title: `${기간} 공부시간`,
-        description: rows.map((r, i) => `${i + 1}. **${escapeMd(r.name)}** ${duration(r.sum)}`).join("\n"),
-        color: COLOR,
-      }],
-    });
-  },
+  순위: (it, env, ctx) => showRanks(it, env, ctx, options(it).기간),
 };
+export const onButton = { rank: (it, env, ctx, period) => showRanks(it, env, ctx, period, true) };
+
+function showRanks(it, env, ctx, period = "이번 주", update) {
+  return later(it, env, ctx, async (answer) => {
+    const { day } = kst();
+    const since = periods(day)[period];
+    const people = [...(await records(env, day, since)).values()].map((p) => ({ id: p.id, name: p.name, sum: total(p, since, day) }));
+    const rows = rankBySum(people).filter((r) => r.rank);
+    const chart = await rankChart(rows).catch(console.error); // 그래프가 안 돼도 순위는 보여준다.
+    await answer(standing(rows, it.member.user.id, period, chart && "rank.png"), chart && [{ name: "rank.png", bytes: chart }]);
+  }, update);
+}
 
 export async function onTick(env, now) {
   const { day } = kst(now);

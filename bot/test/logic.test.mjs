@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { duration, level, periods, total, kst, streak, monthGrid, board, ddayLabel, parseDay, ranking, receipt, sortBoard, weekly } from "../src/logic.js";
+import { duration, level, periods, total, kst, streak, monthGrid, board, ddayLabel, parseDay, ranking, receipt, sortBoard, standing, rankBySum, weekly } from "../src/logic.js";
 
 const rec = (minutes = {}) => ({ minutes: new Map(Object.entries(minutes)) });
 
@@ -134,4 +134,19 @@ test("사람이 많아도 주간 결과가 디스코드 제한을 넘지 않는�
     assert.ok(texts(inside(b)).join("").length <= 4000, `${n}명 글자`);
     if (n === 300) assert.match(texts(inside(b)).at(-2), /… 외 \d+명$/);
   }
+});
+test("순위에 내 자리와 바로 앞사람과의 차이가 보인다", () => {
+  const see = (sums, id, chart) => standing(rankBySum(sums.map((sum, i) => ({ id: `${i}`, name: `${i}번`, sum }))).filter((r) => r.rank), id, "이번 주", chart);
+  const last = (...a) => see(...a).embeds.at(-1).description.split("\n\n").at(-1);
+  const view = see([100, 30, 90, 20], "1", "rank.png");
+  assert.equal(view.embeds[0].image.url, "attachment://rank.png");
+  assert.equal(view.embeds[1].description, "🥇 **0번** 1시간 40분\n🥈 **2번** 1시간 30분\n🥉 **1번** 30분 ← 나\n4위 **3번** 20분\n\n**지금 3위예요. 2위까지 1시간 남았어요 🔥**");
+  assert.deepEqual(view.components[0].components.map((b) => [b.custom_id, b.disabled]), [["rank:오늘", false], ["rank:이번 주", true], ["rank:이번 달", false]]);
+  assert.equal(last([100, 30], "0"), "**지금 1위예요. 2위와 1시간 10분 차이예요 🔥**");
+  assert.equal(last([100, 100, 30], "1"), "**지금 공동 1위예요. 3위와 1시간 10분 차이예요 🔥**");
+  assert.equal(last([100], "0"), "**지금 1위예요 🔥**");
+  assert.match(last([100, 0], "1"), /아직 기록이 없어요/);
+  assert.match(last([0], "0"), /아직 공부한 사람이 없어요/);
+  const many = see(Array.from({ length: 30 }, (_, i) => 100 - i), "24").embeds[0].description.split("\n");
+  assert.deepEqual(many.slice(20, 22), ["…", "25위 **24번** 1시간 16분 ← 나"]);
 });
