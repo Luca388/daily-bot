@@ -39,16 +39,16 @@ export function strip(record, from, to, cells = CELLS) {
   return out;
 }
 
-/** 이번 달 달력. 한 줄이 일요일부터 토요일까지. */
+/** 이번 달 달력. 한 줄이 월요일부터 일요일까지. 남은 날도 빈칸으로 보여줘서 달 초에도 모양이 유지된다. */
 export function monthGrid(record, today) {
   const month = today.slice(0, 7);
   const first = `${month}-01`;
-  let day = addDays(first, -new Date(first).getUTCDay());
+  let day = addDays(first, -((new Date(first).getUTCDay() + 6) % 7)); // 막대그래프처럼 월요일부터
   const rows = [];
   do {
     let row = "";
     for (let i = 0; i < 7; i++, day = addDays(day, 1))
-      row += CELLS[!day.startsWith(month) || day > today ? BLANK : level(record, day)];
+      row += CELLS[day.startsWith(month) ? level(record, day) : BLANK];
     rows.push(row);
   } while (day.startsWith(month));
   return rows.join("\n");
