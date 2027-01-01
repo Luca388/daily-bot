@@ -31,9 +31,9 @@ test("달력은 7칸씩이고 이번 달 날짜 수가 맞는다", () => {
   const g = monthGrid(rec({ "2026-12-01": 30 }), "2026-12-31").split("\n");
   assert.ok(g.every((r) => [...r].length === 7));
   assert.equal([...g.join("")].filter((c) => c === "🟩" || c === "⬜").length, 31);
-  assert.equal([...g[0]][1], "🟩"); // 2026-12-01은 화요일
-  assert.equal(monthGrid(rec({ "2027-01-01": 30 }), "2027-01-01").split("\n").slice(0, 2).join(), "⬛⬛⬛⬛🟩⬜⬜,⬜⬜⬜⬜⬜⬜⬜"); // 1일에도 한 달이 다 보인다
-  assert.equal(monthGrid(rec(), "2027-02-28").split("\n").length, 4); // 월요일에 시작하는 28일
+  assert.equal([...g[0]][2], "🟩"); // 2026-12-01은 화요일
+  assert.equal(monthGrid(rec({ "2027-01-01": 30 }), "2027-01-01").split("\n").slice(0, 2).join(), "⬛⬛⬛⬛⬛🟩⬜,⬜⬜⬜⬜⬜⬜⬜"); // 1일에도 한 달이 다 보인다
+  assert.equal(monthGrid(rec(), "2026-02-28").split("\n").length, 4); // 일요일에 시작하는 28일
 });
 const inside = (b) => b.components[0].components;
 const texts = (list) => list.flatMap((c) => (c.content ? [c.content] : texts(c.components ?? [])));
