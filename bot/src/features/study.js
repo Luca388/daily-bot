@@ -19,7 +19,7 @@ export function pick(list, tick) {
 const choices = Object.keys(periods("2026-01-01")).map((name) => ({ name, value: name }));
 export const commands = [
   { name: "내기록", description: "내 공부시간과 잔디를 봐요 (나만 보여요)" },
-  { name: "순위", description: "공부시간 순위를 봐요", options: [{ type: 3, name: "기간", description: "안 고르면 이번 주", choices }] },
+  { name: "순위", description: "공부시간 순위를 봐요 (나만 보여요)", options: [{ type: 3, name: "기간", description: "안 고르면 이번 주", choices }] },
   { name: "목표", description: "하루 공부 목표를 정해요", options: [{ type: 10, name: "시간", description: "예: 3, 1.5 (0을 넣으면 목표를 지워요)", required: true, min_value: 0, max_value: 16 }] },
 ];
 
@@ -47,6 +47,7 @@ export const onCommand = {
       .slice(0, 20);
     if (!rows.length) return say("아직 공부한 기록이 없어요.");
     return reply({
+      flags: 64, // 친 사람에게만 보인다.
       embeds: [{
         title: `${기간} 공부시간`,
         description: rows.map((r, i) => `${i + 1}. **${escapeMd(r.name)}** ${duration(r.sum)}`).join("\n"),

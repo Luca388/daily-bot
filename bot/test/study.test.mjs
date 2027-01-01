@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { records } from "../src/features/board.js";
 import { onCommand, onTick } from "../src/features/study.js";
+import { onTick as postWeekly } from "../src/features/weekly.js";
 import { addDays, kst } from "../src/logic.js";
 
 /** 메모리에 만든 진짜 SQLite를 D1처럼 쓴다. */
@@ -105,4 +106,25 @@ test("40명이 넘어도 공부하던 사람은 매분 확인하고, 오래 쉰 
     assert.ok(minutes("2") >= 6, `돌아온 사람 ${minutes("2")}분`); // 나머지 27명을 5명씩 보므로 늦어도 6분째에 알아챈다
     assert.equal(seen.size, 62);
   } finally { globalThis.fetch = real; }
+});
+test("주간 결과는 월요일에 한 번만 올라오고, 실패하면 다음 분에 다시 한다", async () => {
+  const { db, env } = open();
+  db.exec("INSERT INTO members VALUES ('1', '가', '2026-12-01'), ('2', '나', '2026-12-01'); INSERT INTO study VALUES ('1', '2026-12-28', 90, 1), ('2', '2027-01-03', 60, 1)");
+  const real = globalThis.fetch;
+  const sent = [];
+  let ok = false;
+  globalThis.fetch = async (url, { body }) => { sent.push(body); return ok ? Response.json({ id: "1" }) : Response.json({}, { status: 500 }); };
+  const at = (time) => Date.parse(`2027-01-04T${time}:00+09:00`);
+  try {
+    await postWeekly(env, at("00:00"));
+    assert.equal(sent.length, 0); // 새 현황판을 그리는 때는 피한다
+    await assert.rejects(postWeekly(env, at("00:02")));
+    ok = true;
+    await postWeekly(env, at("00:03"));
+    await postWeekly(env, at("00:04"));
+  } finally { globalThis.fetch = real; }
+  assert.equal(sent.length, 2);
+  const body = JSON.parse(sent[1].get("payload_json"));
+  assert.equal(body.attachments.at(-1).filename, "rank.png");
+  assert.match(JSON.stringify(body), /1위 가.*2위 나/);
 });

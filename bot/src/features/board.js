@@ -103,13 +103,14 @@ async function postBoard(env, day) {
 async function render(env, day, open, since = Math.floor(Date.now() / 60_000) - 1) {
   const all = [...(await records(env, day, day)).values()].map((p) => ({ ...p, studying: p.lastTick >= since, idle: p.idleTick >= since }));
   const people = sortBoard(all, day, open);
-  const files = await pictures(env, people.filter((p) => p.minutes.get(day) || (open && presence(p))).slice(0, MAX_CARDS), day, open);
+  const files = await pictures(env, people.filter((p) => p.minutes.get(day) || (open && presence(p))).slice(0, MAX_CARDS),
+    (p) => [percent(p, day), !open || presence(p) === 2]);
   const ddays = await env.DB.prepare("SELECT name, day FROM ddays WHERE day >= ?1 ORDER BY day LIMIT 10").bind(day).all();
   return { body: board(people, day, open, ddays.results), files };
 }
 
-/** 저장해 둔 사진에 테두리를 둘러 people에 이름을 적고, 올릴 파일을 돌려준다. 사진이 없는 사람은 건너뛴다. */
-async function pictures(env, people, day, open) {
+/** 저장해 둔 사진에 테두리를 둘러 people에 파일 이름(picture)을 적고, 올릴 파일을 돌려준다. 사진이 없는 사람은 건너뛴다. ring(p): [테두리 퍼센트, 색을 켤지] */
+export async function pictures(env, people, ring) {
   const files = [];
   try {
     const { results } = await env.DB.prepare("SELECT user_id, data FROM faces WHERE data IS NOT NULL AND user_id IN (SELECT value FROM json_each(?1))")
@@ -117,7 +118,7 @@ async function pictures(env, people, day, open) {
     const saved = new Map(results.map((r) => [r.user_id, r.data]));
     for (const p of people) {
       if (!saved.has(p.id)) continue;
-      const bytes = paint(saved.get(p.id), percent(p, day), !open || presence(p) === 2);
+      const bytes = paint(saved.get(p.id), ...ring(p));
       p.picture = `face${files.length}.png`;
       files.push({ name: p.picture, bytes });
     }

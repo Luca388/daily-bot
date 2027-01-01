@@ -90,49 +90,11 @@ export function parseDay(text) {
 
 const label = (day) => `${Number(day.slice(5, 7))}월 ${Number(day.slice(8, 10))}일`;
 
-const MAX_TEXT = 4000; // 임베드 본문 제한은 4096자
-
-/** 한 사람에 한 줄. 그래도 넘치면 몇 명이 빠졌는지 적는다. */
-function lines(rows) {
-  let out = "";
-  for (const [i, row] of rows.entries()) {
-    if (out.length + row.length > MAX_TEXT) return `${out}… 외 ${rows.length - i}명`;
-    out += row + "\n";
-  }
-  return out.trim();
-}
 
 /** 그 전주와 견준 말. 전주 기록이 없으면(새로 온 사람 등) 비운다. */
 function change(now, before) {
   if (!before) return "";
-  return now === before ? " (전주와 같음)" : ` (전주보다 ${now > before ? "+" : "-"}${duration(Math.abs(now - before))})`;
-}
-
-/** 일요일로 끝나는 한 주의 결과. 공부시간이 많은 사람부터. */
-export function weekly(people, sunday, cells = CELLS) {
-  const monday = addDays(sunday, -6);
-  const rows = people
-    .map((p) => ({
-      name: p.name,
-      strip: strip(p, monday, sunday, cells),
-      plain: strip(p, monday, sunday, PLAIN),
-      minutes: total(p, monday, sunday),
-      before: total(p, addDays(monday, -7), addDays(monday, -1)),
-      days: studyDays(p, monday, sunday),
-      goals: p.goal && [...p.minutes].filter(([d, m]) => d >= monday && d <= sunday && m >= p.goal).length,
-    }))
-    .sort((a, b) => b.minutes - a.minutes || b.days - a.days)
-    // 시간이 같으면 같은 순위이고, 쉰 사람은 순위가 없다.
-    .map((r, _, all) => ({ ...r, text: `**${r.minutes ? `${1 + all.filter((o) => o.minutes > r.minutes).length}위 ` : ""}${escapeMd(r.name)}** ${duration(r.minutes)}${change(r.minutes, r.before)} · 공부한 날 ${r.days}일${r.goals === undefined ? "" : ` · 목표 달성 ${r.goals}일`}` }));
-  const full = rows.map((r) => `${r.text}\n${r.strip}`).join("\n\n");
-  return {
-    embeds: [{
-      title: `지난주 결과 (${label(monday)} ~ ${label(sunday)})`,
-      description: full.length <= MAX_TEXT ? full : lines(rows.map((r) => `${r.plain} ${r.text}`)),
-      color: COLOR,
-      footer: { text: "공부시간 많은 순 · 잔디는 월요일부터 일요일" },
-    }],
-  };
+  return now === before ? "전주와 같음" : `전주보다 ${now > before ? "+" : "-"}${duration(Math.abs(now - before))}`;
 }
 
 /** 오늘 목표를 얼마나 했는지. 다 채우면 넘친 시간은 빼고 "3시간 ✅"처럼 보여준다. */
@@ -173,11 +135,15 @@ function rest(people, today, open, room) {
   const studied = people.filter((p) => done(p, today) || (open && presence(p)));
   const lines = studied.map((p) => `${open ? `${STATE[presence(p)].split(" ")[0]} ` : ""}**${escapeMd(p.name)}** ${duration(done(p, today))}${percent(p, today) === 100 ? " ✅" : ""}`);
   const names = people.filter((p) => !studied.includes(p)).map((p) => escapeMd(p.name));
-  let out = "", shown = 0;
-  for (const piece of [...lines.map((l) => `${l}\n`), ...names.map((n, i) => (i ? `, ${n}` : `-# ${open ? "아직" : "쉰 날"}: ${n}`))]) {
-    if (out.length + piece.length > room - 20) return `${out} … 외 ${people.length - shown}명`;
+  return fit([...lines.map((l) => `${l}\n`), ...names.map((n, i) => (i ? `, ${n}` : `-# ${open ? "아직" : "쉰 날"}: ${n}`))], room);
+}
+
+/** 한 사람에 하나씩인 pieces를 이어 붙인다. room자를 넘치면 몇 명이 빠졌는지 적는다. */
+function fit(pieces, room) {
+  let out = "";
+  for (const [i, piece] of pieces.entries()) {
+    if (out.length + piece.length > room - 20) return `${out} … 외 ${pieces.length - i}명`;
     out += piece;
-    shown++;
   }
   return out.trim();
 }
@@ -206,6 +172,79 @@ export function board(people, today, open = true, ddays = []) {
           { type: 2, style: 3, label: "참여 · 내 기록", custom_id: "join" },
           { type: 2, style: 2, label: "방 만들기", custom_id: "room-new" },
         ] }] : []),
+      ],
+    }],
+  };
+}
+
+/** 일요일로 끝나는 한 주의 순위. 공부시간이 많은 사람부터이고, 같으면 같은 순위다. 쉰 사람은 rank가 없다. */
+export function ranking(people, sunday) {
+  const monday = addDays(sunday, -6);
+  const rows = people
+    .map((p) => ({
+      ...p,
+      sum: total(p, monday, sunday),
+      before: total(p, addDays(monday, -7), addDays(monday, -1)),
+      days: studyDays(p, monday, sunday),
+      goals: p.goal && [...p.minutes].filter(([d, m]) => d >= monday && d <= sunday && m >= p.goal).length,
+    }))
+    .sort((a, b) => b.sum - a.sum);
+  return rows.map((r) => ({ ...r, rank: r.sum ? 1 + rows.filter((o) => o.sum > r.sum).length : undefined }));
+}
+
+const MEDALS = ["", "🥇 ", "🥈 ", "🥉 "];
+const place = (r) => `${MEDALS[r.rank] ?? ""}${r.rank}위`;
+
+/** 그 주에 눈에 띄는 기록. 해당하는 사람이 없는 줄은 뺀다. */
+function highlights(rows, monday, sunday) {
+  const best = (list, value) => { // 값이 가장 큰 사람들. 같으면 함께 적는다.
+    const top = Math.max(0, ...list.map(value));
+    const names = top ? list.filter((r) => value(r) === top).slice(0, 3).map((r) => `**${escapeMd(r.name)}**`).join(", ") : "";
+    return { top, names };
+  };
+  const longest = best(rows, (r) => Math.max(0, ...[...r.minutes].filter(([d]) => d >= monday && d <= sunday).map(([, m]) => m)));
+  const grown = best(rows.filter((r) => r.before), (r) => r.sum - r.before);
+  const goal = best(rows, (r) => r.goals ?? 0);
+  return [
+    longest.top && `🔥 하루 최고 기록 ${longest.names} ${duration(longest.top)}`,
+    grown.top && `📈 제일 많이 늘었어요 ${grown.names} +${duration(grown.top)}`,
+    goal.top && `🎯 목표를 제일 많이 채웠어요 ${goal.names} ${goal.top}일`,
+    `⏱️ 다 같이 공부한 시간 **${duration(rows.reduce((n, r) => n + r.sum, 0))}**`,
+  ].filter(Boolean).join("\n");
+}
+
+/** 한 주의 결과. rows: ranking의 결과에 사진 파일 이름(picture)을 더한 것, chart: 붙인 그래프 파일 이름 */
+export function weekly(rows, sunday, chart) {
+  const monday = addDays(sunday, -6);
+  const shown = rows.filter((r) => r.rank && r.picture).slice(0, MAX_CARDS);
+  const cells = shown.length <= 6 ? CELLS : PLAIN; // 봇 이모지는 글자 수를 많이 차지한다.
+  const cards = shown.map((r) => {
+    const small = [change(r.sum, r.before), `공부한 날 ${r.days}일`, r.goals !== undefined && `목표 달성 ${r.goals}일`].filter(Boolean).join(" · ");
+    return {
+      type: 9,
+      components: [text(`**${place(r)} ${escapeMd(r.name)}**\n### ${duration(r.sum)}\n${strip(r, monday, sunday, cells)}\n-# ${small}`)],
+      accessory: { type: 11, media: { url: `attachment://${r.picture}` } },
+    };
+  });
+  const top = text(`## 지난주 결과\n${label(monday)} ~ ${label(sunday)}`);
+  const awards = text(highlights(rows, monday, sunday));
+  const others = rows.filter((r) => r.rank && !shown.includes(r)).map((r) => `**${place(r)} ${escapeMd(r.name)}** ${duration(r.sum)}${r.before ? ` (${change(r.sum, r.before)})` : ""}\n`);
+  const rested = rows.filter((r) => !r.rank).map((r, i) => `${i ? ", " : "-# 쉰 사람: "}${escapeMd(r.name)}`);
+  const used = [top, awards, ...cards.flatMap((c) => c.components)].reduce((n, t) => n + t.content.length, 0);
+  const small = fit([...others, ...rested], MAX_BOARD_TEXT - used);
+  const line = cards.length <= 6 ? [{ type: 14 }] : [];
+  return {
+    flags: 1 << 15,
+    components: [{
+      type: 17,
+      accent_color: COLOR,
+      components: [
+        top,
+        ...(chart ? [{ type: 12, items: [{ media: { url: `attachment://${chart}` } }] }] : []),
+        ...cards.flatMap((c) => [...line, c]),
+        ...(small ? [text(small)] : []),
+        ...line,
+        awards,
       ],
     }],
   };

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { duration, level, periods, total, kst, streak, monthGrid, board, ddayLabel, parseDay, receipt, sortBoard, weekly } from "../src/logic.js";
+import { duration, level, periods, total, kst, streak, monthGrid, board, ddayLabel, parseDay, ranking, receipt, sortBoard, weekly } from "../src/logic.js";
 
 const rec = (minutes = {}) => ({ minutes: new Map(Object.entries(minutes)) });
 
@@ -13,19 +13,6 @@ test("연속은 해를 넘겨도 이어지고, 오늘 안 했다고 끊기지 �
   assert.equal(streak(r, "2027-01-01"), 3);
   assert.equal(streak(r, "2027-01-02"), 3);
   assert.equal(streak(r, "2027-01-03"), 0);
-});
-test("사람이 많으면 주간 결과는 한 줄씩 보여주고, 그래도 넘치면 빠진 사람 수를 적는다", () => {
-  const cells = Array.from({ length: 6 }, (_, i) => `<:grass_${i}:1587389210376020008>`); // 실제 봇 이모지 길이
-  const show = (n) => {
-    const people = Array.from({ length: n }, (_, i) => ({ name: `바위너구리${i}`, goal: 60, ...rec({ "2026-12-21": 3000, "2026-12-28": 70 }) }));
-    const { description } = weekly(people, "2027-01-03", cells).embeds[0];
-    assert.ok(description.length <= 4096);
-    return description.split("\n");
-  };
-  assert.ok(show(2)[1].startsWith(cells[2]));
-  assert.equal(show(40).length, 40);
-  assert.ok(show(40)[39].startsWith("🟩⬜⬜⬜⬜⬜⬜ **1위 바위너구리39**"));
-  assert.match(show(300).at(-1), /^… 외 \d+명$/);
 });
 test("달력은 7칸씩이고 이번 달 날짜 수가 맞는다", () => {
   const g = monthGrid(rec({ "2026-12-01": 30 }), "2026-12-31").split("\n");
@@ -114,29 +101,37 @@ test("한 주는 월요일에 시작하고 기간별로 더한다", () => {
   assert.equal(total(r, "2026-12-28", "2026-12-29"), 65);
   assert.deepEqual([0, 5, 60, 130].map(duration), ["0분", "5분", "1시간", "2시간 10분"]);
 });
-test("주간 결과에 전주보다 얼마나 늘고 줄었는지 보이고, 전주 기록이 없으면 안 보인다", () => {
-  const show = (before, now) => weekly([{ name: "가", ...rec({ "2026-12-20": 999, ...before, "2026-12-28": now }) }], "2027-01-03").embeds[0].description.split(" · ")[0];
-  assert.equal(show({ "2026-12-21": 60, "2026-12-27": 30 }, 220), "**1위 가** 3시간 40분 (전주보다 +2시간 10분)");
-  assert.equal(show({ "2026-12-27": 90 }, 30), "**1위 가** 30분 (전주보다 -1시간)");
-  assert.equal(show({ "2026-12-27": 90 }, 90), "**1위 가** 1시간 30분 (전주와 같음)");
-  assert.equal(show({}, 90), "**1위 가** 1시간 30분");
+const week = (people) => ranking(people, "2027-01-03").map((r, i) => ({ ...r, picture: `face${i}.png` }));
+
+test("주간 순위는 월~일만 세고, 시간이 같으면 같은 순위이고, 쉰 사람은 순위가 없다", () => {
+  const rows = ranking([["가", 30], ["나", 90], ["다", 90], ["라", 0]].map(([name, m]) =>
+    ({ name, ...rec({ "2026-12-27": 500, "2026-12-28": m, "2027-01-04": 500 }) })), "2027-01-03");
+  assert.deepEqual(rows.map((r) => [r.name, r.rank, r.sum]), [["나", 1, 90], ["다", 1, 90], ["가", 3, 30], ["라", undefined, 0]]);
 });
-test("주간 결과는 시간이 같으면 같은 순위다", () => {
-  const people = [["가", 30], ["나", 90], ["다", 90], ["라", 0]].map(([name, m]) => ({ name, ...rec({ "2026-12-28": m }) }));
-  const names = weekly(people, "2027-01-03").embeds[0].description.split("\n\n").map((r) => r.split("**")[1]);
-  assert.deepEqual(names, ["1위 나", "1위 다", "3위 가", "라"]);
-});
-test("주간 결과는 월~일만 세고 공부시간이 많은 순이다", () => {
-  const people = [
-    { name: "가", ...rec({ "2026-12-27": 500, "2026-12-28": 30, "2027-01-03": 5, "2027-01-04": 500 }) },
-    { name: "나", goal: 60, ...rec({ "2027-01-01": 70 }) },
-    { name: "다", ...rec() },
-  ];
-  const { title, description } = weekly(people, "2027-01-03").embeds[0];
-  assert.equal(title, "지난주 결과 (12월 28일 ~ 1월 3일)");
-  assert.deepEqual(description.split("\n\n"), [
-    "**1위 나** 1시간 10분 · 공부한 날 1일 · 목표 달성 1일\n⬜⬜⬜⬜🟩⬜⬜",
-    "**2위 가** 35분 (전주보다 -7시간 45분) · 공부한 날 1일\n🟩⬜⬜⬜⬜⬜⬜",
-    "**다** 0분 · 공부한 날 0일\n⬜⬜⬜⬜⬜⬜⬜",
+test("주간 결과에 순위와 전주와의 차이, 눈에 띄는 기록이 보인다", () => {
+  const all = texts(inside(weekly(week([
+    { name: "가", goal: 60, ...rec({ "2026-12-21": 60, "2026-12-28": 100, "2026-12-29": 90 }) },
+    { name: "나", ...rec({ "2026-12-27": 90, "2026-12-30": 90 }) },
+    { name: "다", ...rec({ "2026-12-31": 30 }) },
+    { name: "라_", ...rec() },
+  ]), "2027-01-03", "rank.png")));
+  assert.deepEqual(all, [
+    "## 지난주 결과\n12월 28일 ~ 1월 3일",
+    "**🥇 1위 가**\n### 3시간 10분\n🟩🟩⬜⬜⬜⬜⬜\n-# 전주보다 +2시간 10분 · 공부한 날 2일 · 목표 달성 2일",
+    "**🥈 2위 나**\n### 1시간 30분\n⬜⬜🟩⬜⬜⬜⬜\n-# 전주와 같음 · 공부한 날 1일",
+    "**🥉 3위 다**\n### 30분\n⬜⬜⬜🟩⬜⬜⬜\n-# 공부한 날 1일",
+    "-# 쉰 사람: 라\\_",
+    "🔥 하루 최고 기록 **가** 1시간 40분\n📈 제일 많이 늘었어요 **가** +2시간 10분\n🎯 목표를 제일 많이 채웠어요 **가** 2일\n⏱️ 다 같이 공부한 시간 **5시간 10분**",
   ]);
+});
+test("사람이 많아도 주간 결과가 디스코드 제한을 넘지 않는다", () => {
+  const count = (list) => list.reduce((n, c) => n + 1 + count(c.components ?? []) + (c.accessory ? 1 : 0) + (c.items?.length ?? 0), 0);
+  for (const n of [1, 6, 7, 10, 11, 300]) {
+    const people = Array.from({ length: n }, (_, i) => ({ name: "_".repeat(32), goal: 60, ...rec({ "2026-12-21": 3000, "2026-12-28": 70 + i }) }));
+    const rows = week(people).map((r, i) => (i < 10 ? r : { ...r, picture: undefined }));
+    const b = weekly(rows, "2027-01-03", "rank.png");
+    assert.ok(count(b.components) <= 40, `${n}명 요소 ${count(b.components)}`);
+    assert.ok(texts(inside(b)).join("").length <= 4000, `${n}명 글자`);
+    if (n === 300) assert.match(texts(inside(b)).at(-2), /… 외 \d+명$/);
+  }
 });
