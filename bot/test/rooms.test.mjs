@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { nextName, onModal, parseForm } from "../src/features/rooms.js";
+import { nextName, onButton, onModal, parseForm } from "../src/features/rooms.js";
 
 const form = (name, limit) => [["name", name], ["limit", limit]].map(([custom_id, value]) => ({ components: [{ custom_id, value }] }));
 
@@ -33,4 +33,11 @@ test("새 방은 스터디원과 봇에게만 보이고, 그 역할이 없는 �
   const hidden = [["G", "숨김"], ["R", "보임"], ["B", "보임"]];
   assert.deepEqual(await run([{ id: "R", name: "스터디원" }]), [hidden, hidden, hidden]);
   assert.deepEqual(await run([]), [undefined, undefined, undefined]);
+});
+test("스터디원이 아니면 방을 만들기 전에 참여하라고 한다", async (t) => {
+  t.mock.method(globalThis, "fetch", async () => Response.json([{ id: "R", name: "스터디원" }]));
+  const env = { DB: { prepare: () => ({ all: async () => ({ results: [] }) }) }, GUILD_ID: "G" };
+  const press = async (roles) => (await onButton["room-new"]({ member: { roles, user: { id: "1" } } }, env)).json();
+  assert.match((await press([])).data.content, /먼저 `참여/);
+  assert.equal((await press(["R"])).type, 9); // 이름과 인원을 적는 창
 });

@@ -60,7 +60,8 @@ function reason(e) {
 
 export const onButton = {
   async "room-new"(it, env) {
-    const rooms = await listRooms(env);
+    const [rooms, role] = await Promise.all([listRooms(env), studyRole(env)]);
+    if (role && !it.member.roles.includes(role.id)) return say("먼저 `참여 · 내 기록`을 눌러 주세요. 그러면 공부방이 보여요."); // 만들어도 자기 방이 안 보인다.
     const mine = rooms.find((r) => r.owner_id === it.member.user.id);
     if (mine) return say(`이미 만든 방이 있어요: <#${mine.focus_id}>`);
     if (rooms.length >= MAX_ROOMS) return say("방이 너무 많아요. 있는 방에 들어가 주세요.");
