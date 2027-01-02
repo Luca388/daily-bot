@@ -57,9 +57,11 @@ test("기록은 달라고 한 사람과 날짜만 읽고, 순위는 고른 기�
     assert.deepEqual(await (await onButton.rank(it, env, ctx, "오늘")).json(), { type: 6 }); // 버튼은 보던 글을 고친다
     await work;
   } finally { globalThis.fetch = real; }
-  assert.deepEqual(sent.map((b) => b.embeds[0].title), ["이번 달 공부시간", "오늘 공부시간"]);
-  assert.equal(sent[0].embeds[1].description, "🥇 **나** 50분\n🥈 **가** 30분 ← 나\n\n**지금 2위예요. 1위까지 20분 남았어요 🔥**");
-  assert.equal(sent[0].attachments[0].filename, "rank.png");
+  const shown = sent.map((b) => b.components[0].components);
+  assert.deepEqual(shown.map((c) => c[0].content.split("\n")[0]), ["### 이번 달 공부시간", "### 오늘 공부시간"]);
+  assert.match(shown[0][0].content, /지금 2위예요. 1위까지 20분 남았어요/);
+  assert.deepEqual([shown[0][2].content, shown[0][4].content], ["🥇 **나** 50분", "🥈 **가** 30분 ← 나"]);
+  assert.deepEqual(sent[0].attachments.map((a) => a.filename), ["bar0.png", "bar1.png"]);
 });
 test("음성방에 있는 사람이 닉네임을 바꾸면 이름과 현황판이 바뀌고, 그대로면 아무것도 안 한다", async () => {
   const { db, env } = open();

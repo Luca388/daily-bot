@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { rankChart, weekChart } from "../src/chart.js";
+import { barStrip, rankChart, weekChart } from "../src/chart.js";
 import { decode } from "../src/png.js";
 
 const GREEN = "54,179,100", GRAY = "107,112,128", WHITE = "242,243,245";
@@ -37,4 +37,13 @@ test("순위 막대 길이가 공부시간에 비례하고, 견줄 사람이 없
   };
   assert.deepEqual([img.height, long(0), long(1), long(2)], [220, 550, 275, 6]);
   assert.equal(await rankChart([{ rank: 1, sum: 10 }]), null);
+});
+test("순위 막대는 시간에 비례하고 내 것만 초록색이다", async () => {
+  const long = async (...a) => {
+    const img = await decode(await barStrip(...a));
+    let n = 0;
+    for (let x = 0; x < img.width; x++) if (img.rgb.subarray((10 * img.width + x) * 3, (10 * img.width + x) * 3 + 3).join() === GREEN) n++;
+    return n;
+  };
+  assert.deepEqual([await long(1, true), await long(0.5, true), await long(0.001, true), await long(1, false)], [800, 400, 20, 0]);
 });

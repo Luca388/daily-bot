@@ -12,7 +12,9 @@ export function later(it, env, ctx, run, update) {
   const answer = (body, files) => api(env, "PATCH", `/webhooks/${env.DISCORD_APP_ID}/${it.token}/messages/@original`, body, files);
   ctx.waitUntil(run(answer).catch((e) => {
     console.error(e);
-    return answer({ content: "문제가 생겼어요. 잠시 뒤에 다시 해 주세요." }).catch(console.error);
+    const sorry = { content: "문제가 생겼어요. 잠시 뒤에 다시 해 주세요." };
+    // 누른 글은 그대로 두고 따로 알린다.
+    return (update ? api(env, "POST", `/webhooks/${env.DISCORD_APP_ID}/${it.token}`, { ...sorry, flags: 64 }) : answer(sorry)).catch(console.error);
   }));
   return Response.json(update ? { type: 6 } : { type: 5, data: { flags: 64 } });
 }

@@ -264,23 +264,30 @@ function position(rows, me) {
 }
 
 const MAX_RANKS = 20;
+export const MAX_BARS = 5; // 막대 그림까지 붙이는 사람 수
 
-/** 나만 보는 순위. rows: rankBySum의 결과에서 쉰 사람을 뺀 것, id: 보는 사람, chart: 붙인 그래프 파일 이름 */
-export function standing(rows, id, period, chart) {
+/** 나만 보는 순위. rows: rankBySum의 결과에서 쉰 사람을 뺀 것, id: 보는 사람, bars: 위에서부터 한 사람씩 붙인 막대 그림의 파일 이름 */
+export function standing(rows, id, period, bars = []) {
   const me = rows.find((r) => r.id === id);
   const line = (r) => `${MEDALS[r.rank] ?? `${r.rank}위 `}**${escapeMd(r.name)}** ${duration(r.sum)}${r === me ? " ← 나" : ""}`;
-  const list = rows.slice(0, MAX_RANKS).map(line);
-  if (rows.indexOf(me) >= MAX_RANKS) list.push("…", line(me)); // 내가 아래에 있어도 보인다.
-  const title = `${period} 공부시간`;
-  const description = rows.length ? `${list.join("\n")}\n\n**${position(rows, me)}**` : "아직 공부한 사람이 없어요. 지금 시작하면 1위예요 🔥";
+  const rest = rows.slice(bars.length, MAX_RANKS).map(line);
+  if (rows.indexOf(me) >= MAX_RANKS) rest.push("…", line(me)); // 내가 아래에 있어도 보인다.
+  const summary = rows.length ? position(rows, me) : "아직 공부한 사람이 없어요. 지금 시작하면 1위예요 🔥";
   return {
-    content: "", // 앞서 실패했다는 말이 남아 있으면 지운다.
-    attachments: [], // 기간을 바꿨을 때 앞의 그래프를 지운다. 새 그래프가 있으면 그것으로 바뀐다.
-    embeds: chart
-      ? [{ title, image: { url: `attachment://${chart}` }, color: COLOR }, { description, color: COLOR }]
-      : [{ title, description, color: COLOR }],
-    components: [{ type: 1, components: Object.keys(periods("2026-01-01")).map((name) =>
-      ({ type: 2, style: name === period ? 3 : 2, label: name, custom_id: `rank:${name}`, disabled: name === period })) }],
+    flags: 1 << 15,
+    attachments: [], // 기간을 바꿨을 때 앞의 막대를 지운다.
+    components: [{
+      type: 17,
+      accent_color: COLOR,
+      components: [
+        text(`### ${period} 공부시간\n${summary}`),
+        ...(rows.length ? [{ type: 14 }] : []),
+        ...bars.flatMap((name, i) => [text(line(rows[i])), { type: 12, items: [{ media: { url: `attachment://${name}` } }] }]),
+        ...(rest.length ? [text(rest.join("\n"))] : []),
+        { type: 1, components: Object.keys(periods("2026-01-01")).map((name) =>
+          ({ type: 2, style: name === period ? 3 : 2, label: name, custom_id: `rank:${name}`, disabled: name === period })) },
+      ],
+    }],
   };
 }
 

@@ -1,4 +1,4 @@
-// 내 기록의 이번 주 막대그래프와 주간 결과의 순위 막대그래프 PNG. 네트워크나 DB를 쓰지 않는다.
+// 내 기록의 이번 주 막대그래프와 주간 결과와 순위의 막대 PNG. 네트워크나 DB를 쓰지 않는다.
 import glyphs, { GLYPH_HEIGHT } from "./glyphs.js";
 import { addDays, DAY_NAMES } from "./logic.js";
 import { chunk, end, join, pipe, start } from "./png.js";
@@ -42,7 +42,8 @@ function canvas(height) {
         x += w;
       }
     },
-    png: async () => join([start(WIDTH, height), chunk("PLTE", PALETTE), chunk("IDAT", await pipe(px, new CompressionStream("deflate"))), end]),
+    /** clear: 아무것도 안 그린 곳을 투명하게 둘지 */
+    png: async (clear) => join([start(WIDTH, height), chunk("PLTE", PALETTE), ...(clear ? [chunk("tRNS", new Uint8Array(1))] : []), chunk("IDAT", await pipe(px, new CompressionStream("deflate"))), end]),
   };
 }
 
@@ -111,4 +112,20 @@ export async function rankChart(people) {
     write([...clock(sum)], BAR_LEFT + long + 14, y);
   });
   return png();
+}
+
+const THIN = 20; // /순위에서 이름 아래에 까는 막대의 높이
+
+/** 이름 아래에 까는 가로 막대. ratio: 1위를 1로 본 길이, mine: 내 막대면 초록색 */
+export async function barStrip(ratio, mine) {
+  const { fill, png } = canvas(THIN);
+  const pill = (w, color) => { // 양쪽 끝이 둥근 막대
+    for (let y = 0; y < THIN; y++) {
+      const r = THIN / 2, cut = Math.round(r - Math.sqrt(r * r - (y + 0.5 - r) ** 2));
+      fill(cut, y, w - cut * 2, 1, color);
+    }
+  };
+  pill(WIDTH, BASE);
+  pill(Math.max(THIN, Math.round(ratio * WIDTH)), mine ? NOW : LAST);
+  return png(true);
 }

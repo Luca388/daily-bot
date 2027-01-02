@@ -1,7 +1,7 @@
 // 공부용 음성방에서 화면공유나 캠을 켠 시간을 잰다. 1분마다 디스코드에 어느 방에 있는지 묻는다.
-import { rankChart } from "../chart.js";
+import { barStrip } from "../chart.js";
 import { api, later, nameOf, options, say } from "../discord.js";
-import { duration, kst, periods, rankBySum, standing, total } from "../logic.js";
+import { duration, kst, MAX_BARS, periods, rankBySum, standing, total } from "../logic.js";
 import { saveFace } from "./faces.js";
 import { join, myRecord, records, refreshBoard } from "./board.js";
 import { listRooms, sweepRooms } from "./rooms.js";
@@ -47,8 +47,10 @@ function showRanks(it, env, ctx, period = "이번 주", update) {
     const since = periods(day)[period];
     const people = [...(await records(env, day, since)).values()].map((p) => ({ id: p.id, name: p.name, sum: total(p, since, day) }));
     const rows = rankBySum(people).filter((r) => r.rank);
-    const chart = await rankChart(rows).catch(console.error); // 그래프가 안 돼도 순위는 보여준다.
-    await answer(standing(rows, it.member.user.id, period, chart && "rank.png"), chart && [{ name: "rank.png", bytes: chart }]);
+    const id = it.member.user.id;
+    const bars = await Promise.all(rows.slice(0, MAX_BARS).map(async (r, i) => ({ name: `bar${i}.png`, bytes: await barStrip(r.sum / rows[0].sum, r.id === id) })))
+      .catch((e) => { console.error(e); return []; }); // 막대가 안 돼도 순위는 보여준다.
+    await answer(standing(rows, id, period, bars.map((b) => b.name)), bars.length ? bars : undefined);
   }, update);
 }
 
