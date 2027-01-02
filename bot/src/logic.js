@@ -100,6 +100,9 @@ function change(now, before) {
 export const MAX_CARDS = 10; // 디스코드가 글 하나에 요소를 40개까지만 받는다. 한 사람이 3개를 쓴다.
 const MAX_BOARD_TEXT = 3900; // 글 전체의 글자 수는 4000자까지
 const text = (content) => ({ type: 10, content });
+// 배너는 깃허브에 올려 둔 그림을 주소로 붙인다. 디스코드가 그림을 기억하므로, 그림을 바꾸면 파일 이름도 바꾼다.
+const IMAGES = "https://raw.githubusercontent.com/Luca388/daily-bot/main/bot/images";
+const banner = (name) => ({ type: 12, items: [{ media: { url: `${IMAGES}/${name}.png` } }] });
 const image = (name) => ({ type: 12, items: [{ media: { url: `attachment://${name}` } }] });
 export const MAX_BARS = 5; // 막대를 그리는 사람 수. 디스코드가 글 하나에 그림을 10개까지만 받는다.
 
@@ -146,6 +149,15 @@ function fit(pieces, room) {
   return out.trim();
 }
 
+/** 현황판에 붙일 배너. 지난 판에는 모두 목표를 채운 날만 붙인다. */
+function mood(people, today, open) {
+  const goals = people.filter((p) => p.goal);
+  if (goals.length && goals.every((p) => percent(p, today) === 100)) return "board-goal";
+  if (!open) return null;
+  if (people.some((p) => presence(p) === 2)) return "board-study";
+  return people.some((p) => done(p, today)) ? "board-rest" : "board-sleep";
+}
+
 /** people: sortBoard로 늘어놓은 [{ name, picture?: 붙인 사진 파일 이름, studying?: 지금 공부 중인지, idle?: 방에 있지만 화면공유와 캠이 꺼졌는지, ...record }], ddays: [{ user_id: 넣은 사람, name, day }] */
 export function board(people, today, open = true, ddays = []) {
   const busy = people.filter((p) => open && presence(p) === 2).length;
@@ -162,6 +174,7 @@ export function board(people, today, open = true, ddays = []) {
   const bottom = left.length ? [text(left.join("\n"))] : [];
   const used = [top, ...cards.flatMap((c) => c.components), ...bottom].reduce((n, t) => n + t.content.length, 0);
   const small = people.length ? rest(others, today, open, MAX_BOARD_TEXT - used) : "아직 아무도 없어요. 아래 버튼을 눌러 참여해 보세요.";
+  const face = mood(people, today, open);
   const line = cards.length <= 6 ? [{ type: 14 }] : []; // 사람이 적으면 사이에 줄을 긋는다.
   return {
     flags: 1 << 15, // 요소로 꾸민 글
@@ -169,6 +182,7 @@ export function board(people, today, open = true, ddays = []) {
       type: 17,
       accent_color: COLOR,
       components: [
+        ...(face ? [banner(face)] : []),
         top,
         ...cards.flatMap((c) => [...line, c]),
         ...(small ? [text(small)] : []),
@@ -233,7 +247,7 @@ export function weekly(rows, sunday) {
       accessory: { type: 11, media: { url: `attachment://${r.picture}` } },
     };
   });
-  const top = text(`## 지난주 결과\n${label(monday)} ~ ${label(sunday)}`);
+  const top = text(`### ${label(monday)} ~ ${label(sunday)} 결과`);
   const awards = text(highlights(rows, monday, sunday));
   const others = rows.filter((r) => r.rank && !shown.includes(r)).map((r) => `**${place(r)} ${escapeMd(r.name)}** ${duration(r.sum)}${r.before ? ` (${change(r.sum, r.before)})` : ""}\n`);
   const rested = rows.filter((r) => !r.rank).map((r, i) => `${i ? ", " : "-# 쉰 사람: "}${escapeMd(r.name)}`);
@@ -245,6 +259,7 @@ export function weekly(rows, sunday) {
       type: 17,
       accent_color: COLOR,
       components: [
+        banner("week"),
         top,
         ...cards.flatMap((c, i) => [{ type: 14 }, c, ...(shown[i].bar ? [image(shown[i].bar)] : [])]),
         ...(small ? [{ type: 14 }, text(small)] : []),
@@ -305,6 +320,7 @@ export function receipt(record, today, headline, { bar, chart } = {}) {
       type: 17,
       accent_color: COLOR,
       components: [
+        banner(record.goal && left <= 0 ? "me-goal" : sums.오늘 ? "me-some" : "me-none"),
         text(`${headline}\n### 오늘 ${duration(sums.오늘)}\n${goal}`),
         ...(bar ? [image(bar)] : []),
         { type: 14 },

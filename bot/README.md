@@ -61,6 +61,7 @@ npx wrangler secret put DISCORD_BOT_TOKEN
 
 - 서버, 채널: `wrangler.toml`
 - 공부한 날로 치는 시간과 잔디가 진해지는 시간: `src/logic.js`의 `LEVEL_MINUTES`
+- 배너: `images/`의 PNG. 원본은 `images/svg/`. 디스코드가 그림을 기억하므로 바꿀 때는 파일 이름도 바꾸고, `src/logic.js`의 이름을 맞춥니다. `main`에 올려야 보입니다. 저장소를 복사해 쓰면 `IMAGES` 주소도 바꿉니다.
 - `/글쓰기` 양식: `src/templates.js`
 - 한 사람이 1시간에 쓸 수 있는 횟수: `src/limit.js`의 `PER_HOUR`
 - 새 기능: `src/features/`에 파일을 만들고 `src/features/index.js` 목록에 추가

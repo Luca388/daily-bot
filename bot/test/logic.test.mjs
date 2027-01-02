@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
 import { duration, level, periods, total, kst, streak, monthGrid, board, ddayLabel, parseDay, ranking, receipt, sortBoard, standing, rankBySum, weekly } from "../src/logic.js";
 
 const rec = (minutes = {}) => ({ minutes: new Map(Object.entries(minutes)) });
@@ -61,7 +62,7 @@ test("목표를 넘겨도 100%를 넘게 보이지 않는다", () => {
   const d = "2026-12-29";
   const show = (minutes) => {
     const p = { name: "가", goal: 120, picture: "a.png", ...rec({ [d]: minutes }) };
-    return [texts(inside(board([p], d)))[1].split(" · ").at(-1), inside(receipt(p, d, ""))[0].content.split("\n").at(-1)];
+    return [texts(inside(board([p], d)))[1].split(" · ").at(-1), texts(inside(receipt(p, d, "")))[0].split("\n").at(-1)];
   };
   assert.deepEqual(show(119), ["목표 2시간 99%", "목표 2시간까지 1분 남았어요"]);
   assert.deepEqual(show(120), ["목표 2시간 ✅", "목표 2시간 달성 ✅"]);
@@ -87,6 +88,27 @@ test("디데이는 넣은 사람의 카드에 붙고, 카드가 없으면 아래
   const people = [{ id: "1", name: "가", picture: "a.png", ...rec({ [d]: 60 }) }, { id: "2", name: "나", ...rec() }];
   const all = texts(inside(board(people, d, false, [["1", "기사"], ["2", "수능"], ["", "예전"], ["9", "토익"]].map(([user_id, name]) => ({ user_id, name, day: "2027-01-01" })))));
   assert.deepEqual(all.slice(1), ["**가**\n### 1시간\n**D-3** 기사", "-# 쉰 날: 나", "**D-3** 수능 · 나\n**D-3** 예전\n**D-3** 토익 · <@9>"]);
+});
+test("배너는 상황에 맞게 바뀌고, 그 그림 파일이 있다", () => {
+  const d = "2026-12-29";
+  const name = (b) => {
+    const url = inside(b)[0].items?.[0].media.url;
+    if (url) assert.ok(existsSync(new URL(`../images/${url.split("/").at(-1)}`, import.meta.url)), url);
+    return url?.split("/").at(-1);
+  };
+  const p = (minutes, extra) => ({ id: "1", name: "가", goal: 60, ...rec(minutes ? { [d]: minutes } : {}), ...extra });
+  const see = (people, open) => name(board(people, d, open));
+  assert.equal(see([]), "board-sleep.png");
+  assert.equal(see([p(0)]), "board-sleep.png");
+  assert.equal(see([p(0, { studying: true })]), "board-study.png");
+  assert.equal(see([p(30), p(0)]), "board-rest.png");
+  assert.equal(see([p(60), p(59)]), "board-rest.png");
+  assert.equal(see([p(60), p(0, { goal: undefined })]), "board-goal.png"); // 목표가 없는 사람은 안 센다
+  assert.equal(see([p(60)], false), "board-goal.png");
+  assert.equal(see([p(30)], false), undefined);
+  assert.deepEqual([0, 30, 60].map((m) => name(receipt(p(m), d, ""))), ["me-none.png", "me-some.png", "me-goal.png"]);
+  assert.equal(name(receipt(p(900, { goal: undefined }), d, "")), "me-some.png");
+  assert.equal(name(weekly(week([p(30)]), "2027-01-03")), "week.png");
 });
 test("디데이 표시와 날짜 읽기", () => {
   assert.equal(ddayLabel("2027-01-01", "2026-12-29"), "D-3");
@@ -122,7 +144,7 @@ test("주간 결과에 순위와 전주와의 차이, 눈에 띄는 기록이 �
     { name: "라_", ...rec() },
   ]), "2027-01-03")));
   assert.deepEqual(all, [
-    "## 지난주 결과\n12월 28일 ~ 1월 3일",
+    "### 12월 28일 ~ 1월 3일 결과",
     "**🥇 1위 가**\n### 3시간 10분\n🟩🟩⬜⬜⬜⬜⬜\n-# 전주보다 +2시간 10분 · 공부한 날 2일 · 목표 달성 2일",
     "**🥈 2위 나**\n### 1시간 30분\n⬜⬜🟩⬜⬜⬜⬜\n-# 전주와 같음 · 공부한 날 1일",
     "**🥉 3위 다**\n### 30분\n⬜⬜⬜🟩⬜⬜⬜\n-# 공부한 날 1일",

@@ -152,7 +152,7 @@ test("참여 버튼을 누르면 스터디원 역할을 주고, 있으면 또 �
   globalThis.fetch = async (url, { method, body }) => {
     const path = url.split("/v10")[1];
     if (method === "PUT") { calls.push(path); return status === 204 ? new Response(null, { status }) : Response.json({}, { status }); }
-    if (method === "PATCH") calls.push(JSON.parse(body.get?.("payload_json") ?? body).components[0].components[0].content.split("\n").slice(0, 2).join("|"));
+    if (method === "PATCH") calls.push(JSON.parse(body.get?.("payload_json") ?? body).components[0].components.find((c) => c.content).content.split("\n").slice(0, 2).join("|"));
     return Response.json(path.endsWith("/roles") ? [{ id: "R", name: "스터디원" }] : {});
   };
   const press = async (roles) => {
