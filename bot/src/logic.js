@@ -148,8 +148,6 @@ function fit(pieces, room) {
   return out.trim();
 }
 
-export const JOIN = { type: 2, style: 3, label: "참여 · 내 기록", custom_id: "join" }; // 누르면 board.js의 myRecord가 답한다.
-
 /** people: sortBoard로 늘어놓은 [{ name, picture?: 붙인 사진 파일 이름, studying?: 지금 공부 중인지, idle?: 방에 있지만 화면공유와 캠이 꺼졌는지, ...record }], ddays: [{ name, day }] */
 export function board(people, today, open = true, ddays = []) {
   const busy = people.filter((p) => open && presence(p) === 2).length;
@@ -171,7 +169,7 @@ export function board(people, today, open = true, ddays = []) {
         ...(small ? [text(small)] : []),
         ...dday,
         ...(open ? [{ type: 1, components: [
-          JOIN,
+          { type: 2, style: 3, label: "참여 · 내 기록", custom_id: "join" },
           { type: 2, style: 2, label: "방 만들기", custom_id: "room-new" },
         ] }] : []),
       ],
