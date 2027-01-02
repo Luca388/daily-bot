@@ -1,5 +1,6 @@
 // 현황판의 '방 만들기'로 공부방을 만든다. 공부방은 카테고리 하나에 집중과 휴식이 들어 있고, 5분 동안 비어 있으면 없앤다.
 import { api, COLOR, escapeMd, say } from "../discord.js";
+import { studyRole } from "./board.js";
 
 const EMPTY_MINUTES = 5;
 const MAX_ROOMS = 5;
@@ -112,12 +113,25 @@ export const onModal = {
   },
 };
 
+const VIEW = "1024"; // 채널 보기 권한
+
+/** 스터디원과 봇에게만 보이게 하는 권한. 스터디원 역할이 없는 서버면 모두에게 보이게 둔다. */
+async function onlyStudents(env) {
+  const role = await studyRole(env);
+  return role && [
+    { id: env.GUILD_ID, type: 0, deny: VIEW }, // 서버 ID와 같은 역할이 @everyone이다.
+    { id: role.id, type: 0, allow: VIEW },
+    { id: env.DISCORD_APP_ID, type: 1, allow: VIEW },
+  ];
+}
+
 /** 카테고리와 집중, 휴식을 만들고 알려줄 말을 돌려준다. 끝까지 못 만들면 만든 것을 지운다. */
 async function create(env, ownerId, want) {
-  const name = want.name || nextName((await listRooms(env)).map((r) => r.name));
+  const [rooms, permission_overwrites] = await Promise.all([listRooms(env), onlyStudents(env)]);
+  const name = want.name || nextName(rooms.map((r) => r.name));
   const made = [];
   const add = async (body) => {
-    const { id } = await api(env, "POST", `/guilds/${env.GUILD_ID}/channels`, body);
+    const { id } = await api(env, "POST", `/guilds/${env.GUILD_ID}/channels`, { ...body, permission_overwrites });
     made.unshift(id); // 지울 때는 안에 있는 방부터 지운다.
     return id;
   };
