@@ -1,6 +1,9 @@
 import { say, verified } from "./discord.js";
 import { allowed, minutesLeft, PER_HOUR } from "./limit.js";
+import { isStudent } from "./features/board.js";
 import { onButton, onCommand, onModal, ticks } from "./features/index.js";
+
+const STUDENTS_ONLY = ["내기록", "순위", "목표", "디데이"]; // 스터디원만 쓸 수 있는 명령어
 
 export default {
   async fetch(request, env, ctx) {
@@ -20,6 +23,8 @@ export default {
     // 입력창(5)은 쓰던 글이 날아가지 않게 막지 않는다. 여는 명령어나 버튼에서 이미 셌다.
     if (it.type !== 5 && !(await allowed(env, it.member.user.id)))
       return say(`너무 많이 눌렀어요. 1시간에 ${PER_HOUR}번까지 쓸 수 있어요. ${minutesLeft()}분 뒤에 다시 해 주세요.`);
+    if (it.type === 2 && STUDENTS_ONLY.includes(it.data.name) && !(await isStudent(env, it.member)))
+      return say(`스터디원만 쓸 수 있어요. <#${env.CHANNEL_ID}>에서 \`참여 · 내 기록\`을 먼저 눌러 주세요.`);
     try {
       return await handler(it, env, ctx, arg);
     } catch (e) {

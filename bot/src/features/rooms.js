@@ -1,6 +1,6 @@
 // 현황판의 '방 만들기'로 공부방을 만든다. 공부방은 카테고리 하나에 집중과 휴식이 들어 있고, 5분 동안 비어 있으면 없앤다.
 import { api, COLOR, escapeMd, say } from "../discord.js";
-import { studyRole } from "./board.js";
+import { isStudent, studyRole } from "./board.js";
 
 const EMPTY_MINUTES = 5;
 const MAX_ROOMS = 5;
@@ -60,8 +60,8 @@ function reason(e) {
 
 export const onButton = {
   async "room-new"(it, env) {
-    const [rooms, role] = await Promise.all([listRooms(env), studyRole(env)]);
-    if (role && !it.member.roles.includes(role.id)) return say("먼저 `참여 · 내 기록`을 눌러 주세요. 그러면 공부방이 보여요."); // 만들어도 자기 방이 안 보인다.
+    const [rooms, student] = await Promise.all([listRooms(env), isStudent(env, it.member)]);
+    if (!student) return say("먼저 `참여 · 내 기록`을 눌러 주세요. 그러면 공부방이 보여요."); // 만들어도 자기 방이 안 보인다.
     const mine = rooms.find((r) => r.owner_id === it.member.user.id);
     if (mine) return say(`이미 만든 방이 있어요: <#${mine.focus_id}>`);
     if (rooms.length >= MAX_ROOMS) return say("방이 너무 많아요. 있는 방에 들어가 주세요.");

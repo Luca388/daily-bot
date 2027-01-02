@@ -19,6 +19,12 @@ export const onButton = { join: myRecord };
 const ROLE = "스터디원"; // 참여한 사람에게 줄 역할 이름. 서버에 없으면 그냥 넘어간다.
 export const studyRole = async (env) => (await api(env, "GET", `/guilds/${env.GUILD_ID}/roles`)).find((r) => r.name === ROLE);
 
+/** 참여해서 스터디원 역할이 있는지. 그 역할이 없는 서버이거나 확인하지 못했으면 막지 않는다. */
+export async function isStudent(env, { roles = [] }) {
+  const role = await studyRole(env).catch(console.error);
+  return !role || roles.includes(role.id);
+}
+
 /** 참여한 사람에게 역할을 준다. 주지 못했으면 false. */
 async function giveRole(env, { user, roles = [] }) {
   try {

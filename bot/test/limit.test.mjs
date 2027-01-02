@@ -37,18 +37,21 @@ test("남은 시간을 분으로 알려준다", () => {
   assert.equal(minutesLeft(HOUR * 5), 60);
   assert.equal(minutesLeft(HOUR * 6 - 1), 1);
 });
-test("서명된 요청이 한도를 넘으면 안내하고, 쓰던 글을 보내는 입력창은 막지 않는다", async () => {
+test("서명된 요청이 한도를 넘으면 안내하고, 쓰던 글을 보내는 입력창은 막지 않는다. 스터디원이 아니면 참여부터 안내한다", async (t) => {
+  t.mock.method(globalThis, "fetch", async () => Response.json([{ id: "R", name: "스터디원" }]));
   const { publicKey, privateKey } = await crypto.subtle.generateKey("Ed25519", true, ["sign", "verify"]);
   const hex = (b) => Buffer.from(b).toString("hex");
   const env = { DB: database(), GUILD_ID: "G", DISCORD_PUBLIC_KEY: hex(await crypto.subtle.exportKey("raw", publicKey)) };
   const send = async (it) => {
-    const body = JSON.stringify({ guild_id: "G", member: { user: { id: "a" } }, ...it });
+    const body = JSON.stringify({ guild_id: "G", member: { user: { id: "a" }, roles: ["R"] }, ...it });
     const sig = await crypto.subtle.sign("Ed25519", privateKey, new TextEncoder().encode(`1${body}`));
     const headers = { "x-signature-ed25519": hex(sig), "x-signature-timestamp": "1" };
     return (await (await worker.fetch(new Request("https://x", { method: "POST", body, headers }), env, {})).json()).data.content;
   };
   const command = { type: 2, data: { name: "디데이", options: [{ type: 1, name: "목록" }] } };
   assert.match(await send(command), /디데이가 없어요/);
+  const outsider = { member: { user: { id: "b" }, roles: [] } };
+  for (const name of ["내기록", "순위", "목표", "디데이"]) assert.match(await send({ type: 2, data: { name }, ...outsider }), /스터디원만/);
   env.DB.db.prepare("UPDATE usage SET count = ?").run(PER_HOUR);
   assert.match(await send(command), /너무 많이/);
   assert.match(await send({ type: 5, data: { custom_id: "없는창" } }), /모르는 요청/);
