@@ -1,5 +1,6 @@
 // #이용방법에 올린 봇 글을 부른 사람에게만 보여준다. 글을 못 찾으면 /글쓰기의 '이용방법' 양식을 보여준다.
 import { api, COLOR, reply } from "../discord.js";
+import { JOIN } from "../logic.js";
 import { TEMPLATES } from "../templates.js";
 
 const NAME = "이용방법"; // 채널 이름이자 글 제목에 들어 있는 말
@@ -9,7 +10,7 @@ export const commands = [{ name: NAME, description: "이 서버 쓰는 법을 �
 export const onCommand = {
   async 이용방법(it, env) {
     const { title, description } = (await posted(env).catch(console.error)) ?? template(env);
-    return reply({ embeds: [{ title, description, color: COLOR }], flags: 64 });
+    return reply({ embeds: [{ title, description, color: COLOR }], components: [{ type: 1, components: [JOIN] }], flags: 64 });
   },
 };
 

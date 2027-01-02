@@ -1,5 +1,6 @@
 // 봇 이름으로 글을 쓰고 고친다.
 import { api, COLOR, options, say } from "../discord.js";
+import { JOIN } from "../logic.js";
 import { TEMPLATES } from "../templates.js";
 
 export const commands = [
@@ -59,5 +60,9 @@ export const onModal = {
 
 function content(it) {
   const v = Object.fromEntries(it.data.components.map((row) => [row.components[0].custom_id, row.components[0].value]));
-  return { embeds: [{ title: v.title || undefined, description: v.body, color: COLOR }] };
+  return {
+    embeds: [{ title: v.title || undefined, description: v.body, color: COLOR }],
+    // 이용방법 글에는 참여 버튼을 단다. 공부 채널이 아직 안 보이는 사람도 누를 수 있다.
+    ...(v.title.includes("이용방법") && { components: [{ type: 1, components: [JOIN] }] }),
+  };
 }

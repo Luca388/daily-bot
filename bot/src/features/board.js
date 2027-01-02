@@ -16,14 +16,30 @@ export const onCommand = {
 
 export const onButton = { join: myRecord };
 
-/** 내 기록을 보여준다. 처음이면 이때부터 공부시간을 잰다. */
+const ROLE = "스터디원"; // 참여한 사람에게 줄 역할 이름. 서버에 없으면 그냥 넘어간다.
+
+/** 참여한 사람에게 역할을 준다. 주지 못했으면 false. */
+async function giveRole(env, { user, roles = [] }) {
+  try {
+    const role = (await api(env, "GET", `/guilds/${env.GUILD_ID}/roles`)).find((r) => r.name === ROLE);
+    if (role && !roles.includes(role.id)) await api(env, "PUT", `/guilds/${env.GUILD_ID}/members/${user.id}/roles/${role.id}`);
+    return true;
+  } catch (e) {
+    console.error(e);
+    return false;
+  }
+}
+
+/** 내 기록을 보여준다. 처음이면 이때부터 공부시간을 재고, 역할이 없으면 준다. */
 export function myRecord(it, env, ctx) {
   return later(it, env, ctx, async (answer) => {
     const { day } = kst();
     const id = it.member.user.id;
     const known = await env.DB.prepare("SELECT 1 FROM members WHERE user_id = ?1").bind(id).first();
     await join(env, it.member);
-    const headline = known ? "**내 기록**" : `**참여 완료!** 이제 <#${env.STUDY_CHANNEL_ID}>에 들어가서 화면공유나 캠을 켜면 시간을 재요.`;
+    const given = await giveRole(env, it.member);
+    const headline = (known ? "**내 기록**" : `**참여 완료!** 이제 <#${env.STUDY_CHANNEL_ID}>에 들어가서 화면공유나 캠을 켜면 시간을 재요.`)
+      + (given ? "" : `\n⚠️ \`${ROLE}\` 역할을 못 줬어요. 공부 채널이 안 보이면 서버 관리자에게 말해 주세요.`);
     const record = (await records(env, day, addDays(day, -365), id)).get(id);
     const chart = await weekChart(record, periods(day)["이번 주"], day).catch(console.error); // 그래프가 안 돼도 기록은 보여준다.
     await answer(receipt(record, day, headline, chart && "week.png"), chart && [{ name: "week.png", bytes: chart }]);

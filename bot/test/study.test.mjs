@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { records } from "../src/features/board.js";
-import { onButton, onCommand, onTick } from "../src/features/study.js";
+import { onButton } from "../src/features/index.js";
+import { onCommand, onTick } from "../src/features/study.js";
 import { onTick as postWeekly } from "../src/features/weekly.js";
 import { addDays, kst } from "../src/logic.js";
 
@@ -140,4 +141,31 @@ test("주간 결과는 월요일에 한 번만 올라오고, 실패하면 다음
   const body = JSON.parse(sent[1].get("payload_json"));
   assert.equal(body.attachments.at(-1).filename, "rank.png");
   assert.match(JSON.stringify(body), /1위 가.*2위 나/);
+});
+test("참여 버튼을 누르면 스터디원 역할을 주고, 있으면 또 주지 않고, 못 줘도 기록은 보여준다", async (t) => {
+  t.mock.method(console, "error", () => {});
+  const { env } = open();
+  const real = globalThis.fetch;
+  let calls = [], status = 204;
+  globalThis.fetch = async (url, { method, body }) => {
+    const path = url.split("/v10")[1];
+    if (method === "PUT") { calls.push(path); return status === 204 ? new Response(null, { status }) : Response.json({}, { status }); }
+    if (method === "PATCH") calls.push(JSON.parse(body.get?.("payload_json") ?? body).embeds[0].description.split("\n").slice(0, 2).join("|"));
+    return Response.json(path.endsWith("/roles") ? [{ id: "R", name: "스터디원" }] : {});
+  };
+  const press = async (roles) => {
+    calls = [];
+    let work;
+    await onButton.join({ token: "t", member: { roles, user: { id: "1", username: "가" } } }, env, { waitUntil: (p) => { work = p; } });
+    await work;
+    return calls;
+  };
+  try {
+    const first = await press([]);
+    assert.equal(first[0], "/guilds/G/members/1/roles/R");
+    assert.match(first[1], /참여 완료/);
+    assert.equal((await press(["R"])).length, 1);
+    status = 403;
+    assert.match((await press([]))[1], /내 기록.*스터디원.*못 줬어요/);
+  } finally { globalThis.fetch = real; }
 });
