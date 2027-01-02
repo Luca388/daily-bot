@@ -61,11 +61,11 @@ test("목표를 넘겨도 100%를 넘게 보이지 않는다", () => {
   const d = "2026-12-29";
   const show = (minutes) => {
     const p = { name: "가", goal: 120, picture: "a.png", ...rec({ [d]: minutes }) };
-    return [texts(inside(board([p], d)))[1].split(" · ").at(-1), receipt(p, d, "").embeds[0].description.split("\n").at(-1)];
+    return [texts(inside(board([p], d)))[1].split(" · ").at(-1), inside(receipt(p, d, ""))[0].content.split("\n").at(-1)];
   };
-  assert.deepEqual(show(119), ["목표 2시간 99%", "오늘 목표 1시간 59분 / 2시간"]);
-  assert.deepEqual(show(120), ["목표 2시간 ✅", "오늘 목표 2시간 ✅"]);
-  assert.deepEqual(show(300), ["목표 2시간 ✅", "오늘 목표 2시간 ✅"]);
+  assert.deepEqual(show(119), ["목표 2시간 99%", "목표 2시간까지 1분 남았어요"]);
+  assert.deepEqual(show(120), ["목표 2시간 ✅", "목표 2시간 달성 ✅"]);
+  assert.deepEqual(show(300), ["목표 2시간 ✅", "목표 2시간 달성 ✅"]);
 });
 test("사람이 많아도 디스코드 제한을 넘지 않는다", () => {
   const d = "2026-12-29";
@@ -114,7 +114,7 @@ test("주간 결과에 순위와 전주와의 차이, 눈에 띄는 기록이 �
     { name: "나", ...rec({ "2026-12-27": 90, "2026-12-30": 90 }) },
     { name: "다", ...rec({ "2026-12-31": 30 }) },
     { name: "라_", ...rec() },
-  ]), "2027-01-03", "rank.png")));
+  ]), "2027-01-03")));
   assert.deepEqual(all, [
     "## 지난주 결과\n12월 28일 ~ 1월 3일",
     "**🥇 1위 가**\n### 3시간 10분\n🟩🟩⬜⬜⬜⬜⬜\n-# 전주보다 +2시간 10분 · 공부한 날 2일 · 목표 달성 2일",
@@ -128,8 +128,8 @@ test("사람이 많아도 주간 결과가 디스코드 제한을 넘지 않는�
   const count = (list) => list.reduce((n, c) => n + 1 + count(c.components ?? []) + (c.accessory ? 1 : 0) + (c.items?.length ?? 0), 0);
   for (const n of [1, 6, 7, 10, 11, 300]) {
     const people = Array.from({ length: n }, (_, i) => ({ name: "_".repeat(32), goal: 60, ...rec({ "2026-12-21": 3000, "2026-12-28": 70 + i }) }));
-    const rows = week(people).map((r, i) => (i < 10 ? r : { ...r, picture: undefined }));
-    const b = weekly(rows, "2027-01-03", "rank.png");
+    const rows = week(people).map((r, i) => (i < 5 ? { ...r, bar: `bar${i}.png` } : { ...r, picture: undefined }));
+    const b = weekly(rows, "2027-01-03");
     assert.ok(count(b.components) <= 40, `${n}명 요소 ${count(b.components)}`);
     assert.ok(texts(inside(b)).join("").length <= 4000, `${n}명 글자`);
     if (n === 300) assert.match(texts(inside(b)).at(-2), /… 외 \d+명$/);

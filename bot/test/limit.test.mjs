@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import worker from "../src/index.js";
 import { allowed, minutesLeft, PER_HOUR } from "../src/limit.js";
+import { onCommand as dday } from "../src/features/dday.js";
 
 const schema = readFileSync(new URL("../schema.sql", import.meta.url), "utf8");
 const HOUR = 3_600_000;
@@ -56,6 +57,14 @@ test("서명된 요청이 한도를 넘으면 안내하고, 쓰던 글을 보내
   env.DB.db.prepare("UPDATE usage SET count = ?").run(PER_HOUR);
   assert.match(await send(command), /너무 많이/);
   assert.match(await send({ type: 5, data: { custom_id: "없는창" } }), /모르는 요청/);
+});
+test("디데이 목록은 가까운 날부터 보이고, 다른 해만 연도를 붙인다", async (t) => {
+  t.mock.method(Date, "now", () => Date.parse("2027-01-03T12:00:00+09:00"));
+  const env = { DB: database() };
+  env.DB.db.exec("INSERT INTO ddays (name, day) VALUES ('수능', '2028-11-16'), ('기사', '2027-03-14'), ('지난 시험', '2027-01-02')");
+  const { data } = await (await dday.디데이({ data: { options: [{ type: 1, name: "목록" }] } }, env, {})).json();
+  assert.equal(data.embeds[0].description, "**D-70** 기사 · 3월 14일\n**D-683** 수능 · 2028년 11월 16일");
+  assert.equal(data.flags, 64);
 });
 test("매분 확인하는 오늘 기록은 색인으로 찾는다", () => {
   const plan = database().db.prepare("EXPLAIN QUERY PLAN SELECT user_id FROM study WHERE day = '2026-12-29' AND last_tick = 1").all();

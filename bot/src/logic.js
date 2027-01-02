@@ -4,7 +4,7 @@ import custom from "./emojis.js";
 
 // 0: 공부 안 한 날, 1: 10분, 2: 1시간, 3: 3시간, 4: 5시간 이상, 5: 빈칸
 const PLAIN = ["⬜", "🟩", "🟩", "🟩", "🟩", "⬛"];
-const CELLS = custom.length === 6 ? custom : PLAIN; // 봇 이모지는 한 칸이 30글자쯤이라 사람이 많으면 PLAIN을 쓴다.
+const CELLS = custom.length === 6 ? custom : PLAIN;
 const BLANK = 5;
 export const LEVEL_MINUTES = [10, 60, 180, 300]; // 첫 값을 넘기면 공부한 날로 친다.
 const DAY_MS = 86_400_000;
@@ -33,9 +33,9 @@ export const studyDays = (record, since, today) =>
   [...record.minutes.keys()].filter((day) => day >= since && day <= today && level(record, day)).length;
 
 /** from부터 to까지 잔디를 한 줄로 잇는다. */
-export function strip(record, from, to, cells = CELLS) {
+export function strip(record, from, to) {
   let out = "";
-  for (let day = from; day <= to; day = addDays(day, 1)) out += cells[level(record, day)];
+  for (let day = from; day <= to; day = addDays(day, 1)) out += CELLS[level(record, day)];
   return out;
 }
 
@@ -88,7 +88,7 @@ export function parseDay(text) {
   return !Number.isNaN(t) && new Date(t).toISOString().slice(0, 10) === day ? day : null;
 }
 
-const label = (day) => `${Number(day.slice(5, 7))}월 ${Number(day.slice(8, 10))}일`;
+export const label = (day) => `${Number(day.slice(5, 7))}월 ${Number(day.slice(8, 10))}일`;
 
 
 /** 그 전주와 견준 말. 전주 기록이 없으면(새로 온 사람 등) 비운다. */
@@ -97,15 +97,11 @@ function change(now, before) {
   return now === before ? "전주와 같음" : `전주보다 ${now > before ? "+" : "-"}${duration(Math.abs(now - before))}`;
 }
 
-/** 오늘 목표를 얼마나 했는지. 다 채우면 넘친 시간은 빼고 "3시간 ✅"처럼 보여준다. */
-function progress({ minutes, goal }, day) {
-  const studied = minutes.get(day) ?? 0;
-  return studied >= goal ? `${duration(goal)} ✅` : `${duration(studied)} / ${duration(goal)}`;
-}
-
 export const MAX_CARDS = 10; // 디스코드가 글 하나에 요소를 40개까지만 받는다. 한 사람이 3개를 쓴다.
 const MAX_BOARD_TEXT = 3900; // 글 전체의 글자 수는 4000자까지
 const text = (content) => ({ type: 10, content });
+const image = (name) => ({ type: 12, items: [{ media: { url: `attachment://${name}` } }] });
+export const MAX_BARS = 5; // 막대를 그리는 사람 수. 디스코드가 글 하나에 그림을 10개까지만 받는다.
 
 const done = ({ minutes }, today) => minutes.get(today) ?? 0;
 /** 2: 공부 중, 1: 방에 있지만 화면공유와 캠이 꺼짐, 0: 없음 */
@@ -167,7 +163,7 @@ export function board(people, today, open = true, ddays = []) {
         top,
         ...cards.flatMap((c) => [...line, c]),
         ...(small ? [text(small)] : []),
-        ...dday,
+        ...(dday.length ? [...line, ...dday] : []),
         ...(open ? [{ type: 1, components: [
           { type: 2, style: 3, label: "참여 · 내 기록", custom_id: "join" },
           { type: 2, style: 2, label: "방 만들기", custom_id: "room-new" },
@@ -216,16 +212,15 @@ function highlights(rows, monday, sunday) {
   ].filter(Boolean).join("\n");
 }
 
-/** 한 주의 결과. rows: ranking의 결과에 사진 파일 이름(picture)을 더한 것, chart: 붙인 그래프 파일 이름 */
-export function weekly(rows, sunday, chart) {
+/** 한 주의 결과. rows: ranking의 결과에 사진(picture)과 막대(bar) 파일 이름을 더한 것 */
+export function weekly(rows, sunday) {
   const monday = addDays(sunday, -6);
-  const shown = rows.filter((r) => r.rank && r.picture).slice(0, MAX_CARDS);
-  const cells = shown.length <= 6 ? CELLS : PLAIN; // 봇 이모지는 글자 수를 많이 차지한다.
+  const shown = rows.filter((r) => r.rank && r.picture).slice(0, MAX_BARS);
   const cards = shown.map((r) => {
     const small = [change(r.sum, r.before), `공부한 날 ${r.days}일`, r.goals !== undefined && `목표 달성 ${r.goals}일`].filter(Boolean).join(" · ");
     return {
       type: 9,
-      components: [text(`**${place(r)} ${escapeMd(r.name)}**\n### ${duration(r.sum)}\n${strip(r, monday, sunday, cells)}\n-# ${small}`)],
+      components: [text(`**${place(r)} ${escapeMd(r.name)}**\n### ${duration(r.sum)}\n${strip(r, monday, sunday)}\n-# ${small}`)],
       accessory: { type: 11, media: { url: `attachment://${r.picture}` } },
     };
   });
@@ -235,7 +230,6 @@ export function weekly(rows, sunday, chart) {
   const rested = rows.filter((r) => !r.rank).map((r, i) => `${i ? ", " : "-# 쉰 사람: "}${escapeMd(r.name)}`);
   const used = [top, awards, ...cards.flatMap((c) => c.components)].reduce((n, t) => n + t.content.length, 0);
   const small = fit([...others, ...rested], MAX_BOARD_TEXT - used);
-  const line = cards.length <= 6 ? [{ type: 14 }] : [];
   return {
     flags: 1 << 15,
     components: [{
@@ -243,10 +237,9 @@ export function weekly(rows, sunday, chart) {
       accent_color: COLOR,
       components: [
         top,
-        ...(chart ? [{ type: 12, items: [{ media: { url: `attachment://${chart}` } }] }] : []),
-        ...cards.flatMap((c) => [...line, c]),
-        ...(small ? [text(small)] : []),
-        ...line,
+        ...cards.flatMap((c, i) => [{ type: 14 }, c, ...(shown[i].bar ? [image(shown[i].bar)] : [])]),
+        ...(small ? [{ type: 14 }, text(small)] : []),
+        { type: 14 },
         awards,
       ],
     }],
@@ -264,7 +257,6 @@ function position(rows, me) {
 }
 
 const MAX_RANKS = 20;
-export const MAX_BARS = 5; // 막대 그림까지 붙이는 사람 수
 
 /** 나만 보는 순위. rows: rankBySum의 결과에서 쉰 사람을 뺀 것, id: 보는 사람, bars: 위에서부터 한 사람씩 붙인 막대 그림의 파일 이름 */
 export function standing(rows, id, period, bars = []) {
@@ -282,7 +274,7 @@ export function standing(rows, id, period, bars = []) {
       components: [
         text(`### ${period} 공부시간\n${summary}`),
         ...(rows.length ? [{ type: 14 }] : []),
-        ...bars.flatMap((name, i) => [text(line(rows[i])), { type: 12, items: [{ media: { url: `attachment://${name}` } }] }]),
+        ...bars.flatMap((name, i) => [text(line(rows[i])), image(name)]),
         ...(rest.length ? [text(rest.join("\n"))] : []),
         { type: 1, components: Object.keys(periods("2026-01-01")).map((name) =>
           ({ type: 2, style: name === period ? 3 : 2, label: name, custom_id: `rank:${name}`, disabled: name === period })) },
@@ -291,25 +283,27 @@ export function standing(rows, id, period, bars = []) {
   };
 }
 
-/** 나만 보는 내 기록. chart가 있으면 그 이름으로 붙인 막대그래프를 같이 보여준다. */
-export function receipt(record, today, headline, chart) {
-  const sums = Object.entries(periods(today)).map(([name, since]) => `${name} **${duration(total(record, since, today))}**`);
+/** 나만 보는 내 기록. bar: 붙인 오늘 목표 막대, chart: 붙인 이번 주 그래프의 파일 이름 */
+export function receipt(record, today, headline, { bar, chart } = {}) {
+  const sums = Object.fromEntries(Object.entries(periods(today)).map(([name, since]) => [name, total(record, since, today)]));
+  const left = record.goal - sums.오늘;
+  const goal = !record.goal ? "-# 하루 목표는 `/목표`로 정할 수 있어요."
+    : left > 0 ? `목표 ${duration(record.goal)}까지 ${duration(left)} 남았어요` : `목표 ${duration(record.goal)} 달성 ✅`;
+  const days = streak(record, today);
   return {
-    embeds: [
-      {
-        description: [
-          headline,
-          sums.join(" · "),
-          record.goal ? `오늘 목표 ${progress(record, today)}` : "하루 목표는 `/목표`로 정할 수 있어요.",
-        ].join("\n"),
-        color: COLOR,
-        ...(chart && { image: { url: `attachment://${chart}` } }),
-      },
-      {
-        title: `이번 달 ${studyDays(record, `${today.slice(0, 7)}-01`, today)}일 공부 · ${streak(record, today)}일 연속`,
-        description: monthGrid(record, today),
-        color: COLOR,
-      },
-    ],
+    flags: 1 << 15,
+    components: [{
+      type: 17,
+      accent_color: COLOR,
+      components: [
+        text(`${headline}\n### 오늘 ${duration(sums.오늘)}\n${goal}`),
+        ...(bar ? [image(bar)] : []),
+        { type: 14 },
+        text(`이번 주 **${duration(sums["이번 주"])}** · 이번 달 **${duration(sums["이번 달"])}**`),
+        ...(chart ? [image(chart)] : []),
+        { type: 14 },
+        text(`**이번 달 ${studyDays(record, `${today.slice(0, 7)}-01`, today)}일 공부${days ? ` · ${days}일 연속 🔥` : ""}**\n${monthGrid(record, today)}`),
+      ],
+    }],
   };
 }

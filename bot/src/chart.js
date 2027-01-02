@@ -1,4 +1,4 @@
-// 내 기록의 이번 주 막대그래프와 주간 결과와 순위의 막대 PNG. 네트워크나 DB를 쓰지 않는다.
+// 내 기록의 이번 주 막대그래프와, 순위와 목표에 쓰는 가로 막대 PNG. 네트워크나 DB를 쓰지 않는다.
 import glyphs, { GLYPH_HEIGHT } from "./glyphs.js";
 import { addDays, DAY_NAMES } from "./logic.js";
 import { chunk, end, join, pipe, start } from "./png.js";
@@ -95,29 +95,10 @@ export async function weekChart({ minutes, goal }, monday, today) {
   return png();
 }
 
-const ROW = 64, THICK = 36; // 순위 그래프에서 한 사람이 차지하는 높이와 막대 두께
-const BAR_LEFT = 110, BAR_MAX = 550;
+const THIN = 20;
 
-/** 순위대로 한 사람에 막대 하나. people: [{ rank, sum: 공부한 분 }]. 견줄 사람이 없으면 null. */
-export async function rankChart(people) {
-  const rows = people.slice(0, 5); // 더 그리면 무료 한도(한 번에 CPU 10ms)를 넘길 수 있다.
-  if (rows.length < 2) return null;
-  const { fill, write, width, png } = canvas(ROW * rows.length + 28);
-  rows.forEach(({ rank, sum }, i) => {
-    const y = 14 + ROW * i + (ROW - THICK) / 2;
-    const long = Math.max(ROUND, Math.round((sum / rows[0].sum) * BAR_MAX));
-    for (let r = 0; r < THICK; r++) fill(BAR_LEFT, y + r, long - corner(Math.min(r, THICK - 1 - r)), 1, NOW); // 오른쪽 끝만 둥글다.
-    const name = [...String(rank), "위"];
-    write(name, BAR_LEFT - 16 - width(name), y, rank > 1);
-    write([...clock(sum)], BAR_LEFT + long + 14, y);
-  });
-  return png();
-}
-
-const THIN = 20; // /순위에서 이름 아래에 까는 막대의 높이
-
-/** 이름 아래에 까는 가로 막대. ratio: 1위를 1로 본 길이, mine: 내 막대면 초록색 */
-export async function barStrip(ratio, mine) {
+/** 글 아래에 까는 가로 막대. ratio: 채울 길이(0~1), green: 초록색으로 할지. 아니면 회색 */
+export async function barStrip(ratio, green) {
   const { fill, png } = canvas(THIN);
   const pill = (w, color) => { // 양쪽 끝이 둥근 막대
     for (let y = 0; y < THIN; y++) {
@@ -126,6 +107,6 @@ export async function barStrip(ratio, mine) {
     }
   };
   pill(WIDTH, BASE);
-  pill(Math.max(THIN, Math.round(ratio * WIDTH)), mine ? NOW : LAST);
+  if (ratio > 0) pill(Math.max(THIN, Math.round(Math.min(1, ratio) * WIDTH)), green ? NOW : LAST);
   return png(true);
 }

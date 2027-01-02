@@ -141,7 +141,7 @@ test("주간 결과는 월요일에 한 번만 올라오고, 실패하면 다음
   } finally { globalThis.fetch = real; }
   assert.equal(sent.length, 2);
   const body = JSON.parse(sent[1].get("payload_json"));
-  assert.equal(body.attachments.at(-1).filename, "rank.png");
+  assert.deepEqual(body.attachments.slice(-2).map((a) => a.filename), ["bar0.png", "bar1.png"]);
   assert.match(JSON.stringify(body), /1위 가.*2위 나/);
 });
 test("참여 버튼을 누르면 스터디원 역할을 주고, 있으면 또 주지 않고, 못 줘도 기록은 보여준다", async (t) => {
@@ -152,7 +152,7 @@ test("참여 버튼을 누르면 스터디원 역할을 주고, 있으면 또 �
   globalThis.fetch = async (url, { method, body }) => {
     const path = url.split("/v10")[1];
     if (method === "PUT") { calls.push(path); return status === 204 ? new Response(null, { status }) : Response.json({}, { status }); }
-    if (method === "PATCH") calls.push(JSON.parse(body.get?.("payload_json") ?? body).embeds[0].description.split("\n").slice(0, 2).join("|"));
+    if (method === "PATCH") calls.push(JSON.parse(body.get?.("payload_json") ?? body).components[0].components[0].content.split("\n").slice(0, 2).join("|"));
     return Response.json(path.endsWith("/roles") ? [{ id: "R", name: "스터디원" }] : {});
   };
   const press = async (roles) => {

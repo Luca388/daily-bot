@@ -1,5 +1,5 @@
 import { api, later, nameOf, say } from "../discord.js";
-import { weekChart } from "../chart.js";
+import { barStrip, weekChart } from "../chart.js";
 import { paint } from "../face.js";
 import { crc32 } from "../png.js";
 import { addDays, board, kst, MAX_CARDS, percent, periods, presence, receipt, sortBoard } from "../logic.js";
@@ -58,8 +58,11 @@ export function myRecord(it, env, ctx) {
     const headline = (known ? "**내 기록**" : `**참여 완료!** 이제 <#${env.STUDY_CHANNEL_ID}>에 들어가서 화면공유나 캠을 켜면 시간을 재요.`)
       + (given ? "" : `\n⚠️ \`${ROLE}\` 역할을 못 줬어요. 공부 채널이 안 보이면 서버 관리자에게 말해 주세요.`);
     const record = (await records(env, day, addDays(day, -365), id)).get(id);
-    const chart = await weekChart(record, periods(day)["이번 주"], day).catch(console.error); // 그래프가 안 돼도 기록은 보여준다.
-    await answer(receipt(record, day, headline, chart && "week.png"), chart && [{ name: "week.png", bytes: chart }]);
+    // 그림이 안 돼도 기록은 보여준다.
+    const bar = record.goal && (await barStrip((record.minutes.get(day) ?? 0) / record.goal, true).catch(console.error));
+    const chart = await weekChart(record, periods(day)["이번 주"], day).catch(console.error);
+    const files = [bar && { name: "goal.png", bytes: bar }, chart && { name: "week.png", bytes: chart }].filter(Boolean);
+    await answer(receipt(record, day, headline, { bar: bar && "goal.png", chart: chart && "week.png" }), files.length ? files : undefined);
     if (!known) await refreshBoard(env);
   });
 }

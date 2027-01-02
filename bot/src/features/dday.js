@@ -1,5 +1,5 @@
-import { escapeMd, options, say } from "../discord.js";
-import { ddayLabel, kst, parseDay } from "../logic.js";
+import { COLOR, escapeMd, options, reply, say } from "../discord.js";
+import { ddayLabel, kst, label, parseDay } from "../logic.js";
 import { refreshBoard } from "./board.js";
 
 const name = { type: 3, name: "이름", description: "예: 정보보안기사", required: true, max_length: 50 };
@@ -35,6 +35,9 @@ export const onCommand = {
       return say("지웠어요.");
     }
     const { results } = await env.DB.prepare("SELECT name, day FROM ddays WHERE day >= ?1 ORDER BY day LIMIT 25").bind(today).all();
-    return say(results.map((d) => `**${ddayLabel(d.day, today)}** ${escapeMd(d.name)} (${d.day})`).join("\n") || "아직 디데이가 없어요.");
+    if (!results.length) return say("아직 디데이가 없어요.");
+    const year = (day) => (day.slice(0, 4) === today.slice(0, 4) ? "" : `${day.slice(0, 4)}년 `);
+    const description = results.map((d) => `**${ddayLabel(d.day, today)}** ${escapeMd(d.name)} · ${year(d.day)}${label(d.day)}`).join("\n");
+    return reply({ flags: 64, embeds: [{ title: "디데이", description, color: COLOR }] });
   },
 };
