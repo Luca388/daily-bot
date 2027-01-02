@@ -1,6 +1,7 @@
 import { api, later, nameOf, say } from "../discord.js";
 import { weekChart } from "../chart.js";
 import { paint } from "../face.js";
+import { crc32 } from "../png.js";
 import { addDays, board, kst, MAX_CARDS, percent, periods, presence, receipt, sortBoard } from "../logic.js";
 
 export const commands = [
@@ -17,7 +18,15 @@ export const onCommand = {
 export const onButton = { join: myRecord };
 
 const ROLE = "스터디원"; // 참여한 사람에게 줄 역할 이름. 서버에 없으면 그냥 넘어간다.
-export const studyRole = async (env) => (await api(env, "GET", `/guilds/${env.GUILD_ID}/roles`)).find((r) => r.name === ROLE);
+let found; // 찾은 역할. 명령어마다 디스코드에 묻지 않게 10분 동안 기억한다.
+
+export async function studyRole(env) {
+  if (found?.until > Date.now()) return found.role;
+  const role = (await api(env, "GET", `/guilds/${env.GUILD_ID}/roles`)).find((r) => r.name === ROLE);
+  found = role && { role, until: Date.now() + 600_000 };
+  return role;
+}
+export const forgetRole = () => { found = undefined; };
 
 /** 참여해서 스터디원 역할이 있는지. 그 역할이 없는 서버이거나 확인하지 못했으면 막지 않는다. */
 export async function isStudent(env, { roles = [] }) {
@@ -33,6 +42,7 @@ async function giveRole(env, { user, roles = [] }) {
     return true;
   } catch (e) {
     console.error(e);
+    forgetRole(); // 역할을 지우고 새로 만들었을 수 있다.
     return false;
   }
 }
@@ -93,11 +103,24 @@ export async function refreshBoard(env, since) {
 async function redraw(env, messageId, day, open, since) {
   try {
     const { body, files } = await render(env, day, open, since);
+    const path = `/channels/${env.CHANNEL_ID}/messages/${messageId}`;
+    // 그대로인 사진은 두고 바뀐 사진만 올린다. 매번 다시 올리면 앱에서 사진이 깨져 보일 때가 있다.
+    const old = attached(await api(env, "GET", path).catch(() => ({}))); // 못 읽으면 다 올린다.
+    const fresh = files.filter((f) => !old.has(f.name));
+    const attachments = files.filter((f) => old.has(f.name)).map((f) => ({ id: old.get(f.name), filename: f.name }));
     // 예전 모양(embeds)으로 올린 판도 고칠 수 있게 비운다.
-    await api(env, "PATCH", `/channels/${env.CHANNEL_ID}/messages/${messageId}`, { embeds: [], ...body }, files);
+    await api(env, "PATCH", path, { embeds: [], ...body, attachments }, fresh.length ? fresh : undefined);
   } catch (e) {
     console.error(e); // 누가 지운 판이면 고칠 게 없다.
   }
+}
+
+/** 글에 올라가 있는 사진의 이름과 번호. */
+function attached({ components = [] }) {
+  const files = new Map();
+  for (const { media } of components.flatMap((c) => c.components ?? []).map((c) => c.accessory ?? {}))
+    if (media?.attachment_id) files.set(new URL(media.url).pathname.split("/").at(-1), media.attachment_id);
+  return files;
 }
 
 /** 새 현황판을 올린다. 전에 올린 판은 같은 날이면 지우고, 지난 날이면 버튼을 없앤다. */
@@ -132,7 +155,7 @@ export async function pictures(env, people, ring) {
     for (const p of people) {
       if (!saved.has(p.id)) continue;
       const bytes = paint(saved.get(p.id), ...ring(p));
-      p.picture = `face${files.length}.png`;
+      p.picture = `${p.id}-${crc32(bytes).toString(36)}.png`; // 그림이 같으면 이름도 같다.
       files.push({ name: p.picture, bytes });
     }
   } catch (e) {

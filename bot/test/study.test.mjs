@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
-import { records } from "../src/features/board.js";
+import { records, refreshBoard } from "../src/features/board.js";
 import { onButton } from "../src/features/index.js";
 import { onCommand, onTick } from "../src/features/study.js";
 import { onTick as postWeekly } from "../src/features/weekly.js";
@@ -167,5 +167,30 @@ test("참여 버튼을 누르면 스터디원 역할을 주고, 있으면 또 �
     assert.equal((await press(["R"])).length, 1);
     status = 403;
     assert.match((await press([]))[1], /내 기록.*스터디원.*못 줬어요/);
+  } finally { globalThis.fetch = real; }
+});
+test("현황판을 고칠 때 그대로인 사진은 두고 바뀐 사진만 올린다", async () => {
+  const { db, env } = open();
+  const { day } = kst();
+  const face = Buffer.alloc(600).toString("base64");
+  db.exec(`INSERT INTO members VALUES ('1', '가', '${day}'), ('2', '나', '${day}'); INSERT INTO goals VALUES ('1', 100), ('2', 100);
+    INSERT INTO study VALUES ('1', '${day}', 10, 1), ('2', '${day}', 20, 1);
+    INSERT INTO faces VALUES ('1', '', '${face}'), ('2', '', '${face}'); INSERT INTO boards VALUES ('${day}', 'm')`);
+  const real = globalThis.fetch;
+  let message = {}, sent;
+  globalThis.fetch = async (url, { method, body }) => {
+    if (method === "GET") return Response.json(message);
+    sent = JSON.parse(body.get?.("payload_json") ?? body);
+    message = JSON.parse(JSON.stringify(sent)); // 디스코드처럼 사진마다 번호를 붙여 돌려준다.
+    for (const { accessory } of message.components[0].components)
+      if (accessory) accessory.media = { attachment_id: `id-${accessory.media.url.slice(13)}`, url: accessory.media.url.replace("attachment://", "https://cdn/a/b/") };
+    return Response.json(message);
+  };
+  const edit = async () => { await refreshBoard(env); return sent.attachments.map((a) => `${typeof a.id === "number" ? "새로" : "그대로"} ${a.filename[0]}`).sort(); };
+  try {
+    assert.deepEqual(await edit(), ["새로 1", "새로 2"]);
+    assert.deepEqual(await edit(), ["그대로 1", "그대로 2"]);
+    db.exec("UPDATE study SET minutes = 50 WHERE user_id = '1'");
+    assert.deepEqual(await edit(), ["그대로 2", "새로 1"]);
   } finally { globalThis.fetch = real; }
 });

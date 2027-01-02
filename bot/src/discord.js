@@ -17,9 +17,9 @@ export function later(it, env, ctx, run, update) {
   return Response.json(update ? { type: 6 } : { type: 5, data: { flags: 64 } });
 }
 
-/** files: 같이 올릴 [{ name, bytes }]. 본문에서 attachment://name으로 가리킨다. */
+/** files: 같이 올릴 [{ name, bytes }]. 본문에서 attachment://name으로 가리킨다. 글을 고칠 때 이미 올라간 파일을 두려면 body.attachments에 [{ id, filename }]을 적는다. */
 export async function api(env, method, path, body, files) {
-  let send = body && JSON.stringify({ allowed_mentions: NO_PING, ...body, ...(files && { attachments: files.map((f, id) => ({ id, filename: f.name })) }) });
+  let send = body && JSON.stringify({ allowed_mentions: NO_PING, ...body, ...(files && { attachments: [...(body.attachments ?? []), ...files.map((f, id) => ({ id, filename: f.name }))] }) });
   if (files) {
     const form = new FormData();
     form.append("payload_json", send);

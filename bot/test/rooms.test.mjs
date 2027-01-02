@@ -1,6 +1,9 @@
-import test from "node:test";
+import test, { beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { nextName, onButton, onModal, parseForm } from "../src/features/rooms.js";
+import { forgetRole } from "../src/features/board.js";
+
+beforeEach(forgetRole);
 
 const form = (name, limit) => [["name", name], ["limit", limit]].map(([custom_id, value]) => ({ components: [{ custom_id, value }] }));
 
@@ -16,6 +19,7 @@ test("이름을 비우면 빈 번호부터 쓴다", () => {
 });
 test("새 방은 스터디원과 봇에게만 보이고, 그 역할이 없는 서버면 그대로 둔다", async (t) => {
   const run = async (roles) => {
+    forgetRole();
     const made = [];
     let answer, work;
     t.mock.method(globalThis, "fetch", async (url, { method, body }) => {
