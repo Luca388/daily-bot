@@ -7,6 +7,11 @@ export const reply = (data) => Response.json({ type: 4, data: { allowed_mentions
 /** 명령을 쓴 사람에게만 보이는 답. */
 export const say = (content) => reply({ content, flags: 64 });
 
+/** 입력창의 한 줄짜리 칸. */
+export const input = (custom_id, label, extra) => ({ type: 1, components: [{ type: 4, custom_id, label, style: 1, required: false, ...extra }] });
+/** 입력창에 쓴 값. { custom_id: 값 } */
+export const inputs = (it) => Object.fromEntries(it.data.components.map((row) => [row.components[0].custom_id, row.components[0].value?.trim() ?? ""]));
+
 /** 그림을 붙이거나 오래 걸리는 답. 먼저 열어 두고 run(answer)에서 채운다. 누른 글을 고치려면 update를 켠다. 아니면 쓴 사람에게만 보이는 새 답이 된다. */
 export function later(it, env, ctx, run, update) {
   const answer = (body, files) => api(env, "PATCH", `/webhooks/${env.DISCORD_APP_ID}/${it.token}/messages/@original`, body, files);

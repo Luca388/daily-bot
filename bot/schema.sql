@@ -7,10 +7,16 @@ CREATE TABLE IF NOT EXISTS boards (
   day        TEXT PRIMARY KEY,
   message_id TEXT NOT NULL
 );
-CREATE TABLE IF NOT EXISTS ddays (
-  name TEXT PRIMARY KEY,
-  day  TEXT NOT NULL
+CREATE TABLE IF NOT EXISTS user_ddays (
+  user_id TEXT NOT NULL,  -- 넣은 사람. 누가 넣었는지 적기 전의 것은 빈 글자.
+  name    TEXT NOT NULL,
+  day     TEXT NOT NULL,
+  PRIMARY KEY (user_id, name)
 );
+-- 누가 넣었는지 적지 않던 예전 표에서 옮긴다. 다시 돌려도 지운 것이 살아나지 않게 비운다.
+CREATE TABLE IF NOT EXISTS ddays (name TEXT PRIMARY KEY, day TEXT NOT NULL);
+INSERT OR IGNORE INTO user_ddays (user_id, name, day) SELECT '', name, day FROM ddays;
+DELETE FROM ddays;
 CREATE TABLE IF NOT EXISTS study (
   user_id   TEXT NOT NULL,
   day       TEXT NOT NULL,     -- 한국 날짜, YYYY-MM-DD

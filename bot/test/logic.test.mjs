@@ -70,9 +70,9 @@ test("목표를 넘겨도 100%를 넘게 보이지 않는다", () => {
 test("사람이 많아도 디스코드 제한을 넘지 않는다", () => {
   const d = "2026-12-29";
   const count = (list) => list.reduce((n, c) => n + 1 + count(c.components ?? []) + (c.accessory ? 1 : 0), 0);
-  const ddays = Array.from({ length: 10 }, (_, i) => ({ name: "시험".repeat(25) + i, day: "2027-01-01" }));
+  const ddays = Array.from({ length: 10 }, (_, i) => ({ user_id: `${i}`, name: "시험".repeat(25) + i, day: "2027-01-01" }));
   for (const n of [1, 6, 7, 10, 11, 40, 300]) {
-    const people = Array.from({ length: n }, (_, i) => ({ name: "_".repeat(29) + i, idle: true, goal: 600, picture: i < 10 && "a.png", ...rec({ [d]: 605 }) }));
+    const people = Array.from({ length: n }, (_, i) => ({ id: `${i}`, name: "_".repeat(29) + i, idle: true, goal: 600, picture: i < 10 && "a.png", ...rec({ [d]: 605 }) }));
     const b = board(people, d, true, ddays);
     const all = texts(b.components);
     assert.ok(count(b.components) <= 40, `${n}명 요소 ${count(b.components)}개`);
@@ -81,6 +81,12 @@ test("사람이 많아도 디스코드 제한을 넘지 않는다", () => {
     assert.equal(all.join("\n").match(/10시간 5분/g).length + hidden, n);
     if (n <= 30) assert.equal(hidden, 0);
   }
+});
+test("디데이는 넣은 사람의 카드에 붙고, 카드가 없으면 아래에 이름과 같이 나온다", () => {
+  const d = "2026-12-29";
+  const people = [{ id: "1", name: "가", picture: "a.png", ...rec({ [d]: 60 }) }, { id: "2", name: "나", ...rec() }];
+  const all = texts(inside(board(people, d, false, [["1", "기사"], ["2", "수능"], ["", "예전"], ["9", "토익"]].map(([user_id, name]) => ({ user_id, name, day: "2027-01-01" })))));
+  assert.deepEqual(all.slice(1), ["**가**\n### 1시간\n**D-3** 기사", "-# 쉰 날: 나", "**D-3** 수능 · 나\n**D-3** 예전\n**D-3** 토익 · <@9>"]);
 });
 test("디데이 표시와 날짜 읽기", () => {
   assert.equal(ddayLabel("2027-01-01", "2026-12-29"), "D-3");

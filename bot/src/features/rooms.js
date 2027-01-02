@@ -1,12 +1,11 @@
 // 현황판의 '방 만들기'로 공부방을 만든다. 공부방은 카테고리 하나에 집중과 휴식이 들어 있고, 5분 동안 비어 있으면 없앤다.
-import { api, COLOR, escapeMd, say } from "../discord.js";
+import { api, COLOR, escapeMd, input, say } from "../discord.js";
 import { isStudent, studyRole } from "./board.js";
 
 const EMPTY_MINUTES = 5;
 const MAX_ROOMS = 5;
 const MANAGE_CHANNELS = 1n << 4n;
 
-const input = (custom_id, label, extra) => ({ type: 1, components: [{ type: 4, custom_id, label, style: 1, required: false, ...extra }] });
 const form = (custom_id, title, { name = "", limit = "" } = {}) =>
   Response.json({
     type: 9,

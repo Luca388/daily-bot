@@ -144,7 +144,8 @@ async function render(env, day, open, since = Math.floor(Date.now() / 60_000) - 
   const people = sortBoard(all, day, open);
   const files = await pictures(env, people.filter((p) => p.minutes.get(day) || (open && presence(p))).slice(0, MAX_CARDS),
     (p) => [percent(p, day), !open || presence(p) === 2]);
-  const ddays = await env.DB.prepare("SELECT name, day FROM ddays WHERE day >= ?1 ORDER BY day LIMIT 10").bind(day).all();
+  const ddays = await env.DB.prepare("SELECT user_id, name, day FROM user_ddays WHERE day >= ?1 ORDER BY day LIMIT 10").bind(day).all()
+    .catch((e) => { console.error(e); return { results: [] }; }); // 디데이를 못 읽어도 현황판은 올린다.
   return { body: board(people, day, open, ddays.results), files };
 }
 

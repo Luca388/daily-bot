@@ -115,13 +115,15 @@ export const sortBoard = (people, today, open = true) =>
 
 const STATE = ["💤 쉬는 중", "⏸️ 화공·캠 꺼짐", "🔥 공부 중"];
 
+const dday = (d, today) => `**${ddayLabel(d.day, today)}** ${escapeMd(d.name)}`;
+
 /** 사진 옆에 한 사람을 크게 보여준다. */
-function card(p, today, open) {
+function card(p, today, open, ddays) {
   const n = percent(p, today);
   const small = [open && STATE[presence(p)], p.goal && `목표 ${duration(p.goal)} ${n === 100 ? "✅" : `${n}%`}`].filter(Boolean).join(" · ");
   return {
     type: 9,
-    components: [text(`**${escapeMd(p.name)}**\n### ${duration(done(p, today))}${small && `\n-# ${small}`}`)],
+    components: [text(`**${escapeMd(p.name)}**\n### ${duration(done(p, today))}${small && `\n-# ${small}`}${ddays.map((d) => `\n${dday(d, today)}`).join("")}`)],
     accessory: { type: 11, media: { url: `attachment://${p.picture}` } },
   };
 }
@@ -144,14 +146,21 @@ function fit(pieces, room) {
   return out.trim();
 }
 
-/** people: sortBoard로 늘어놓은 [{ name, picture?: 붙인 사진 파일 이름, studying?: 지금 공부 중인지, idle?: 방에 있지만 화면공유와 캠이 꺼졌는지, ...record }], ddays: [{ name, day }] */
+/** people: sortBoard로 늘어놓은 [{ name, picture?: 붙인 사진 파일 이름, studying?: 지금 공부 중인지, idle?: 방에 있지만 화면공유와 캠이 꺼졌는지, ...record }], ddays: [{ user_id: 넣은 사람, name, day }] */
 export function board(people, today, open = true, ddays = []) {
   const busy = people.filter((p) => open && presence(p) === 2).length;
-  const cards = people.filter((p) => p.picture).slice(0, MAX_CARDS).map((p) => card(p, today, open));
+  const big = people.filter((p) => p.picture).slice(0, MAX_CARDS);
+  const cards = big.map((p) => card(p, today, open, ddays.filter((d) => d.user_id === p.id)));
   const others = people.filter((p) => !p.picture);
   const top = text(`## ${label(today)} ${busy ? `· ${busy}명 공부 중` : "공부"}`);
-  const dday = ddays.length ? [text(ddays.slice(0, 10).map((d) => `**${ddayLabel(d.day, today)}** ${escapeMd(d.name)}`).join("\n"))] : [];
-  const used = [top, ...cards.flatMap((c) => c.components), ...dday].reduce((n, t) => n + t.content.length, 0);
+  // 카드가 없는 사람의 디데이는 아래에 이름과 같이 적는다.
+  const owner = ({ user_id: id }) => {
+    const p = people.find((p) => p.id === id);
+    return id ? ` · ${p ? escapeMd(p.name) : `<@${id}>`}` : "";
+  };
+  const left = ddays.filter((d) => !big.some((p) => p.id === d.user_id)).map((d) => dday(d, today) + owner(d));
+  const bottom = left.length ? [text(left.join("\n"))] : [];
+  const used = [top, ...cards.flatMap((c) => c.components), ...bottom].reduce((n, t) => n + t.content.length, 0);
   const small = people.length ? rest(others, today, open, MAX_BOARD_TEXT - used) : "아직 아무도 없어요. 아래 버튼을 눌러 참여해 보세요.";
   const line = cards.length <= 6 ? [{ type: 14 }] : []; // 사람이 적으면 사이에 줄을 긋는다.
   return {
@@ -163,7 +172,7 @@ export function board(people, today, open = true, ddays = []) {
         top,
         ...cards.flatMap((c) => [...line, c]),
         ...(small ? [text(small)] : []),
-        ...(dday.length ? [...line, ...dday] : []),
+        ...(bottom.length ? [...line, ...bottom] : []),
         ...(open ? [{ type: 1, components: [
           { type: 2, style: 3, label: "참여 · 내 기록", custom_id: "join" },
           { type: 2, style: 2, label: "방 만들기", custom_id: "room-new" },

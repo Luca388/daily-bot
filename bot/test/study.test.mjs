@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { records, refreshBoard } from "../src/features/board.js";
-import { onButton } from "../src/features/index.js";
+import { onButton, onCommand as commands, onModal } from "../src/features/index.js";
 import { onCommand, onTick } from "../src/features/study.js";
 import { onTick as postWeekly } from "../src/features/weekly.js";
 import { addDays, kst } from "../src/logic.js";
@@ -195,4 +195,36 @@ test("현황판을 고칠 때 그대로인 사진은 두고 바뀐 사진만 올
     db.exec("UPDATE study SET minutes = 50 WHERE user_id = '1'");
     assert.deepEqual(await edit(), ["그대로 2", "새로 1"]);
   } finally { globalThis.fetch = real; }
+});
+test("디데이는 넣은 사람 것이고, 주인 없는 예전 것은 다시 넣으면 내 것이 된다", async () => {
+  const { db, env } = open();
+  db.exec("INSERT INTO ddays VALUES ('예전', '2099-01-01')");
+  const schema = readFileSync(new URL("../schema.sql", import.meta.url), "utf8");
+  const all = () => db.prepare("SELECT user_id || ':' || name || ':' || day AS d FROM user_ddays ORDER BY d").all().map((r) => r.d);
+  db.exec(schema); // 예전 표에서 옮긴다
+  assert.deepEqual(all(), [":예전:2099-01-01"]);
+  const ctx = { waitUntil: () => {} };
+  const member = (id) => ({ user: { id } });
+  const add = async (id, name, day) => (await (await onModal.dday({ member: member(id), data: { components: [["name", name], ["day", day]].map(([custom_id, value]) => ({ components: [{ custom_id, value }] })) } }, env, ctx)).json()).data.content;
+  const remove = (id, name) => commands.디데이({ member: member(id), data: { options: [{ type: 1, name: "삭제", options: [{ name: "이름", value: name }] }] } }, env, ctx);
+  await add("1", "예전", "2099-02-02");
+  await add("1", "기사", "2099-3-4");
+  await add("2", "기사", "2099-05-05");
+  assert.match(await add("1", "기사", "내일"), /처럼 써 주세요/);
+  assert.match(await add("1", "기사", "2020-01-01"), /지난 날짜/);
+  assert.deepEqual(all(), ["1:기사:2099-03-04", "1:예전:2099-02-02", "2:기사:2099-05-05"]);
+  await remove("2", "예전"); // 남의 것은 못 지운다
+  await remove("2", "기사");
+  db.exec(schema); // 다시 돌려도 그대로다
+  assert.deepEqual(all(), ["1:기사:2099-03-04", "1:예전:2099-02-02"]);
+});
+test("디데이 표가 없어도 현황판은 그려진다", async (t) => {
+  t.mock.method(console, "error", () => {});
+  const { db, env } = open();
+  db.exec("DROP TABLE user_ddays");
+  db.prepare("INSERT INTO boards VALUES (?, 'm')").run(kst().day);
+  const sent = [];
+  t.mock.method(globalThis, "fetch", async (url, { method }) => { sent.push(method); return Response.json({}); });
+  await refreshBoard(env);
+  assert.ok(sent.includes("PATCH"));
 });

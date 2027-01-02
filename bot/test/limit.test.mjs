@@ -61,9 +61,9 @@ test("서명된 요청이 한도를 넘으면 안내하고, 쓰던 글을 보내
 test("디데이 목록은 가까운 날부터 보이고, 다른 해만 연도를 붙인다", async (t) => {
   t.mock.method(Date, "now", () => Date.parse("2027-01-03T12:00:00+09:00"));
   const env = { DB: database() };
-  env.DB.db.exec("INSERT INTO ddays (name, day) VALUES ('수능', '2028-11-16'), ('기사', '2027-03-14'), ('지난 시험', '2027-01-02')");
+  env.DB.db.exec("INSERT INTO members VALUES ('1', '가', '2026-12-01'); INSERT INTO user_ddays VALUES ('2', '수능', '2028-11-16'), ('1', '기사', '2027-03-14'), ('', '예전', '2027-03-15'), ('1', '지난 시험', '2027-01-02')");
   const { data } = await (await dday.디데이({ data: { options: [{ type: 1, name: "목록" }] } }, env, {})).json();
-  assert.equal(data.embeds[0].description, "**D-70** 기사 · 3월 14일\n**D-683** 수능 · 2028년 11월 16일");
+  assert.equal(data.embeds[0].description, "**D-70** 기사 · 3월 14일 · 가\n**D-71** 예전 · 3월 15일\n**D-683** 수능 · 2028년 11월 16일 · <@2>");
   assert.equal(data.flags, 64);
 });
 test("매분 확인하는 오늘 기록은 색인으로 찾는다", () => {
